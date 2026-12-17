@@ -8,7 +8,16 @@ export const INFERENCE_PLANNER_BUNDLE = "catalog/model-planner-inputs.bundle"
 /** The only top-level directories of an inference installation; there is no `backends/`. */
 export const INFERENCE_INSTALLATION_DIRECTORIES = ["bin", "runtime", "catalog"] as const
 
-export const inferenceExecutablePath = (host: ReleaseHost): string =>
+/** The file that declares an inference installation; it sits at the installation's root. */
+export const INFERENCE_INSTALLATION_DECLARATION = "installation.json"
+
+/**
+ * The directory, beside the service executable, that holds the inference installation of a build
+ * that ships its own engine. Such a build has no hosted release to download an engine from.
+ */
+export const BUNDLED_INFERENCE_DIRECTORY = "inference"
+
+export const inferenceExecutablePath =(host: ReleaseHost): string =>
   `bin/${ICN_EXECUTABLE_NAME}${host.executableExtension}`
 
 /** Files NVIDIA's NVRTC redistributable contributes to `runtime/` on CUDA hosts. */

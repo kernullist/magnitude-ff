@@ -1,7 +1,9 @@
-import { resolve } from "node:path"
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { hostById } from "../../src/targets"
-import { canExecuteHost, inferenceArchiveSources, parseHostBuildArgs } from "./host"
+import { canExecuteHost, inferenceArchiveSources, parseHostBuildArgs, stageBundledInference } from "./host"
 
 describe("parseHostBuildArgs", () => {
   it("parses positional arguments and defaults skipDesktopLifecycle to false", () => {
@@ -86,5 +88,51 @@ describe("inferenceArchiveSources", () => {
       "runtime/nvrtc-builtins64_129.dll",
       "runtime/NVRTC-LICENSE.txt",
     ])
+  })
+})
+
+describe("stageBundledInference", () => {
+  it("lays out the inference artifact's files with its installation declaration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "magnitude-bundled-inference-"))
+    try {
+      const input = join(root, "input")
+      await mkdir(input)
+      const file = async (name: string) => {
+        const path = join(input, name)
+        await writeFile(path, name)
+        return path
+      }
+      const directory = await stageBundledInference(
+        hostById("linux-x64-gnu"),
+        {
+          binary: await file("magnitude-inference"),
+          identity: {
+            version: "0.3.35",
+            api_version: 1,
+            native_build: "0.1.0+src.test",
+            target: "x86_64-unknown-linux-gnu",
+            profile: "release",
+            rustc: "rustc 1.85.0",
+            capabilities: [],
+          },
+          executableLibraries: [],
+          runtimeLibraries: [await file("libnvrtc.so.12"), await file("libnvrtc-builtins.so.12.9")],
+          runtimeNotices: [await file("NVRTC-LICENSE.txt")],
+        },
+        await file("model-planner-inputs.bundle"),
+        join(root, "bundled", "inference"),
+      )
+      expect(directory).toBe(join(root, "bundled", "inference"))
+      expect((await readdir(directory, { recursive: true })).map(path => path.replaceAll("\\", "/")).sort()).toEqual([
+        "bin", "bin/magnitude-inference", "catalog", "catalog/model-planner-inputs.bundle", "installation.json",
+        "runtime", "runtime/NVRTC-LICENSE.txt", "runtime/libnvrtc-builtins.so.12.9", "runtime/libnvrtc.so.12",
+      ])
+      expect(JSON.parse(await readFile(join(directory, "installation.json"), "utf8"))).toEqual({
+        schemaVersion: 1, nativeBuild: "0.1.0+src.test",
+      })
+      expect(await readFile(join(directory, "bin/magnitude-inference"), "utf8")).toBe("magnitude-inference")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

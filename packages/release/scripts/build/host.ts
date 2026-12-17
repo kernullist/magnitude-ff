@@ -1,6 +1,6 @@
 import { acnExecutableRelativePath } from "../../src/macos-app"
 import { buildMacApp } from "../apple/build-app"
-import { buildDesktopApplication, DesktopBuildFailed } from "./desktop"
+import { buildDesktopApplication, desktopBundlesInference, DesktopBuildFailed } from "./desktop"
 import { stageCliOnlyPayload } from "./cli-only"
 import { buildLinuxDesktopInstaller } from "./desktop-linux"
 import { linuxPackageFormats } from "../../src/linux-package"
@@ -15,6 +15,7 @@ import { notarizeAppleUnit, regularAppleFiles, writeAppleReceipt } from "../appl
 import {
   access,
   chmod,
+  copyFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -59,6 +60,8 @@ import { MAGNITUDE_RPC_VERSION } from "@magnitudedev/acn-protocol"
 import { appleRequirement } from "../../src/trust"
 import { ACN_EXECUTABLE_NAME } from "../../src/executables"
 import {
+  BUNDLED_INFERENCE_DIRECTORY,
+  INFERENCE_INSTALLATION_DECLARATION,
   INFERENCE_PLANNER_BUNDLE,
   inferenceExecutablePath,
   inferenceRequiredPaths,
@@ -234,6 +237,29 @@ export const inferenceArchiveSources = (
   return sources
 }
 
+/**
+ * Lay out the host's inference installation in `directory`, declaration included, as the desktop of a
+ * build without an update channel ships it beside its service.
+ */
+export const stageBundledInference = async (
+  host: ReleaseHost,
+  inference: InferenceBuild,
+  plannerBundle: string,
+  directory: string,
+): Promise<string> => {
+  await rm(directory, { recursive: true, force: true })
+  for (const source of inferenceArchiveSources(host, inference, plannerBundle)) {
+    const destination = resolve(directory, ...source.path.split("/"))
+    await mkdir(dirname(destination), { recursive: true })
+    await copyFile(source.source, destination)
+    await chmod(destination, source.mode)
+  }
+  await writeFile(resolve(directory, INFERENCE_INSTALLATION_DECLARATION), `${Schema.encodeSync(
+    Schema.parseJson(IcnInstallationDeclaration),
+  )({ schemaVersion: 1, nativeBuild: inference.identity.native_build })}\n`)
+  return directory
+}
+
 export const parseHostBuildArgs = (argv: readonly string[]): {
   readonly hostId: HostId
   readonly catalogRoot: string
@@ -326,6 +352,12 @@ export const buildHostArtifacts = async (
     const cli = await buildCliBinary(host.bunTarget)
     const acn = await buildAcnBinary(host.bunTarget)
     await run(["bun", "run", "build"], { cwd: resolve(PROJECT_ROOT, "desktop"), env: desktopEnvironment })
+    // A desktop without an update channel cannot download its engine, so it waits for and ships this build's.
+    const bundlesInference = await Effect.runPromise(desktopBundlesInference.pipe(Effect.provide(BunContext.layer)))
+    const bundledInference = async (): Promise<Option.Option<string>> => bundlesInference
+      ? Option.some(await stageBundledInference(host, (await inferenceTrack).inference, plannerBundlePath,
+        resolve(output, ".desktop-build", "bundled", BUNDLED_INFERENCE_DIRECTORY)))
+      : Option.none()
     await verifyAppleDeploymentTarget(host.id, [cli, acn])
     if (host.id.startsWith("darwin-")) {
       for (const kind of ["cli", "acn"]) {
@@ -397,9 +429,10 @@ export const buildHostArtifacts = async (
           return { artifact, notarization }
         })(),
         (async () => {
+          const inference = await bundledInference()
           const packages = await runAppleBuild(buildDesktopApplication({
             service: acn, cli, outputDirectory: resolve(output, ".desktop-build"),
-            version, revision: ACN_COORDINATION_REVISION, target: { platform: "darwin", arch },
+            version, revision: ACN_COORDINATION_REVISION, target: { platform: "darwin", arch }, inference,
           }))
           if (packages.length !== 1) throw new Error("Desktop packaging did not produce exactly one host application")
           return runAppleBuild(buildDesktopDmg({ app: resolve(packages[0]!, "Magnitude.app"), output, host: darwinHost }))
@@ -426,10 +459,10 @@ export const buildHostArtifacts = async (
     if (host.id.startsWith("linux-")) {
       const arch = host.id === "linux-arm64-gnu" ? "arm64" : "x64"
       const [desktopArtifacts, cliArtifact, acnArtifact, cliOnlyArtifact] = await Promise.all([
-        Effect.runPromise(Effect.gen(function* () {
+        bundledInference().then(inference => Effect.runPromise(Effect.gen(function* () {
           const applications = yield* buildDesktopApplication({
             service: acn, cli, outputDirectory: resolve(output, ".desktop-build"),
-            version, revision: ACN_COORDINATION_REVISION, target: { platform: "linux", arch },
+            version, revision: ACN_COORDINATION_REVISION, target: { platform: "linux", arch }, inference,
           })
           if (applications.length !== 1) return yield* new DesktopBuildFailed({ message: "Desktop packaging did not produce exactly one Linux application" })
           const installers = yield* Effect.forEach(
@@ -440,7 +473,7 @@ export const buildHostArtifacts = async (
             { concurrency: "unbounded" },
           )
           return installers.map((installer) => installer.artifact)
-        }).pipe(Effect.provide(BunContext.layer))),
+        }).pipe(Effect.provide(BunContext.layer)))),
         buildCliArtifact(),
         buildAcnArtifact([{ path: `bin/${ACN_EXECUTABLE_NAME}${host.executableExtension}`, source: acn, mode: 0o755 }]),
         (async () => {
@@ -468,10 +501,12 @@ export const buildHostArtifacts = async (
       const guard = resolve(output, ".desktop-build", "MagnitudeInstallGuard.dll")
       await run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
         resolve(PROJECT_ROOT, "packages/release/scripts/build/windows-installer.ps1"), "-Output", guard])
+      // The installer signs the bundled engine with the application's other binaries.
+      const inference = await bundledInference()
       const installer = await Effect.runPromise(Effect.gen(function* () {
         const applications = yield* buildDesktopApplication({
           service: acn, cli, outputDirectory: resolve(output, ".desktop-build", "application"),
-          version, revision: ACN_COORDINATION_REVISION, target: { platform: "win32", arch },
+          version, revision: ACN_COORDINATION_REVISION, target: { platform: "win32", arch }, inference,
         })
         if (applications.length !== 1) return yield* new DesktopBuildFailed({ message: "Desktop packaging did not produce exactly one Windows application" })
         return yield* buildWindowsDesktopInstaller({

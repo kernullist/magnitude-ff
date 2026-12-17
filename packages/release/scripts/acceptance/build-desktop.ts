@@ -55,7 +55,7 @@ const run = Effect.gen(function* () {
     const bootstrapTrust = yield* Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ publicKey: Schema.String })))(yield* fs.readFileString(configPath))
     const cli = yield* Effect.tryPromise({ try: () => buildCliBinary(bunTarget, bootstrapTrust.publicKey), catch: () => new AcceptanceBuildFailed({ message: "CLI compilation failed" }) })
     const release = yield* Schema.decodeUnknown(Schema.parseJson(Schema.Struct({ revision: Schema.Number })))(yield* fs.readFileString(join(root, "packages/release/release-plan.json")))
-    const apps = yield* buildDesktopApplication({ service, cli, version, revision: release.revision, outputDirectory: join(output, "application") })
+    const apps = yield* buildDesktopApplication({ service, cli, version, revision: release.revision, outputDirectory: join(output, "application"), inference: Option.none() })
     const app = target.platform === "darwin" ? join(apps[0]!, "Magnitude.app") : apps[0]!
     const extension = target.platform === "win32" ? ".exe" : ""
     const resources = join(app, target.platform === "darwin" ? "Contents/Resources" : "resources")

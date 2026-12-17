@@ -1,9 +1,10 @@
 import * as FileSystem from "@effect/platform/FileSystem"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import type { Options as PackagerOptions } from "@electron/packager"
 import { resolve, join, dirname, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ACN_EXECUTABLE_NAME } from "../../src/executables"
+import { BUNDLED_INFERENCE_DIRECTORY } from "../../src/inference-installation"
 import { MACOS_DEPLOYMENT_TARGET } from "../../src/targets"
 import { windowsCompanyName } from "./common"
 
@@ -16,6 +17,19 @@ export const desktopUpdateTrustFiles = {
   configuration: join(root, "desktop/out/main/update-configuration.json"),
   trust: join(root, "desktop/out/main/update-trust.json"),
 } as const
+/** The update configuration a build without an update channel compiles in (see desktop/electron.vite.config.ts). */
+const UpdatesOff = Schema.Struct({ updates: Schema.Literal("Off") })
+
+/**
+ * Whether the desktop build just compiled ships its own inference engine. A build without an update
+ * channel has no hosted release to download an engine from, so it carries the engine built with it.
+ */
+export const desktopBundlesInference = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const configuration = yield* fs.readFileString(desktopUpdateTrustFiles.configuration)
+  return Schema.is(UpdatesOff)(yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(configuration))
+})
+
 export const DesktopTarget = Schema.Struct({
   platform: Schema.Literal("darwin", "linux", "win32"),
   arch: Schema.Literal("arm64", "x64"),
@@ -57,6 +71,8 @@ export const buildDesktopApplication = (options: {
   readonly version: string
   readonly revision: number
   readonly target?: typeof DesktopTarget.Type
+  /** A complete inference installation directory, named `inference`, for a build that ships its engine. */
+  readonly inference: Option.Option<string>
 }) => Effect.scoped(Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const target = yield* Schema.decodeUnknown(DesktopTarget)(options.target ?? { platform: process.platform, arch: process.arch })
@@ -105,11 +121,14 @@ export const buildDesktopApplication = (options: {
     yield* fs.chmod(extractor, 0o755)
     yield* fs.copyFile(join(root, `desktop/dist/native/${platform}-${arch}/tray-status.node`), trayStatus)
   }
+  if (Option.isSome(options.inference) && basename(options.inference.value) !== BUNDLED_INFERENCE_DIRECTORY) {
+    return yield* new DesktopBuildFailed({ message: `The bundled inference installation must be a directory named ${BUNDLED_INFERENCE_DIRECTORY}` })
+  }
   const electron = yield* fs.readFileString(join(root, "node_modules/electron/package.json")).pipe(Effect.flatMap(Schema.decodeUnknown(Schema.parseJson(PackageVersion))))
   return yield* Effect.tryPromise({ try: () => import("@electron/packager").then(({ packager }) => packager(desktopPackagerOptions({
     app, outputDirectory: options.outputDirectory, target, electronVersion: electron.version,
     version: options.version, revision: options.revision,
     extraResource: [service, cli, addon, tray, ...windowsTrayIcons, icon, license, updateTrust, updateConfiguration,
-      ...(platform === "win32" ? [launcher] : [command]), ...(platform === "darwin" ? [extractor, trayStatus] : [])],
+      ...(platform === "win32" ? [launcher] : [command]), ...(platform === "darwin" ? [extractor, trayStatus] : []), ...Option.toArray(options.inference)],
   }))), catch: error => new DesktopBuildFailed({ message: `Could not assemble desktop: ${String(error)}` }) })
 })).pipe(Effect.mapError(error => error instanceof DesktopBuildFailed ? error : new DesktopBuildFailed({ message: String(error) })))

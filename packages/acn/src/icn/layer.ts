@@ -3,6 +3,7 @@ import { ProcessGroupController } from "@magnitudedev/utils/process-groups";
 import { ProcessGroupControllerLive } from "@magnitudedev/utils/process-groups/native";
 import { FetchHttpClient } from "@effect/platform";
 import { ModelAssessmentsSnapshot } from "@magnitudedev/icn-protocol/schemas";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { nativeWindowsJobOwnerLayer, nativeWindowsPrivatePipesLayer } from "@magnitudedev/utils/windows-native";
@@ -21,7 +22,11 @@ import {
   type AcnInstallationPlan,
   type AcnStartupProgress,
 } from "@magnitudedev/acn-protocol";
-import type { ArtifactInstallationEvent } from "@magnitudedev/release";
+import {
+  BUNDLED_INFERENCE_DIRECTORY,
+  INFERENCE_INSTALLATION_DECLARATION,
+  type ArtifactInstallationEvent,
+} from "@magnitudedev/release";
 import {
   IcnBinaryResolutionConfig,
   IcnLifecycleConfig,
@@ -93,8 +98,17 @@ const acceptanceAssessmentDiagnostics = Layer.scopedDiscard(Effect.gen(function*
   }).pipe(Effect.forkScoped);
 }));
 
-const binarySource = (dataDir: string) => {
-  const explicit = process.env.MAGNITUDE_ICN_PATH?.trim();
+/**
+ * Where the engine comes from: an explicit installation, the development build, the installation a
+ * build without an update channel ships beside this service, or else the hosted release of this version.
+ */
+export const binarySource = (
+  dataDir: string,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+  serviceExecutable: string = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+) => {
+  const explicit = environment.MAGNITUDE_ICN_PATH?.trim();
   if (explicit) {
     return {
       _tag: "Installation" as const,
@@ -110,12 +124,19 @@ const binarySource = (dataDir: string) => {
       ),
     };
   }
+  const bundled = join(dirname(serviceExecutable), BUNDLED_INFERENCE_DIRECTORY, INFERENCE_INSTALLATION_DECLARATION);
+  if (exists(bundled)) {
+    return {
+      _tag: "Installation" as const,
+      path: bundled,
+    };
+  }
   return {
     _tag: "Release" as const,
     version: ACN_VERSION,
     dataDir,
     releaseBaseUrl: (
-      process.env.MAGNITUDE_RELEASE_BASE_URL ??
+      environment.MAGNITUDE_RELEASE_BASE_URL ??
       "https://github.com/magnitudedev/magnitude/releases/download"
     ).replace(/\/+$/, ""),
   };

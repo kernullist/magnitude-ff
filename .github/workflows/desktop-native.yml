@@ -212,7 +212,7 @@ jobs:
         run: |
           bun run --cwd desktop build
           bun -e '
-            import { Effect } from "effect";
+            import { Effect, Option } from "effect";
             import { NodeContext } from "@effect/platform-node";
             import { MAGNITUDE_VERSION, ACN_COORDINATION_REVISION } from "./packages/version/src";
             import { buildAcnBinary } from "./packages/release/scripts/build/acn";
@@ -223,7 +223,7 @@ jobs:
               const service = yield* Effect.tryPromise(() => buildAcnBinary("bun-linux-x64"));
               const cli = yield* Effect.tryPromise(() => buildCliBinary("bun-linux-x64"));
               const options = { version: MAGNITUDE_VERSION, revision: ACN_COORDINATION_REVISION };
-              const apps = yield* buildDesktopApplication({ ...options, service, cli, outputDirectory: "/tmp/magnitude-desktop-ci/app" });
+              const apps = yield* buildDesktopApplication({ ...options, service, cli, outputDirectory: "/tmp/magnitude-desktop-ci/app", inference: Option.none() });
               yield* buildLinuxDesktopInstaller({ ...options, app: apps[0]!, format: "deb", arch: "x64", output: "/tmp/magnitude-desktop-ci/installers" });
             }).pipe(Effect.provide(NodeContext.layer)));
           '
