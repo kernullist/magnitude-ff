@@ -19,12 +19,50 @@
 #include "lib/core/streams.cuh"
 
 constexpr unsigned STREAMS = SEISMIC_DIM_S;
-constexpr unsigned MIXES = (2u + STREAMS) * STREAMS;
+// Whether comb forms in the Helmert chart (F = 1) rather than by Sinkhorn.
+constexpr bool CHART = SEISMIC_DIM_F != 0;
+constexpr unsigned MIXES = 2u * STREAMS + (CHART ? (STREAMS - 1u) * (STREAMS - 1u) : STREAMS * STREAMS);
 // Whether the input mixes by the previous site's pre (P = 1) or this site's.
 constexpr bool CARRIED = SEISMIC_DIM_P != 0;
 constexpr unsigned THREADS = 256u;
 // A slice's reduced values: its squares, then every mix.
 constexpr unsigned SUMS = 1u + MIXES;
+
+// The Helmert basis' entry Q[i, j] of the S x (S - 1) chart.
+__device__ __forceinline__ float helmert(unsigned i, unsigned j) {
+    const float value = i <= j ? 1.0f : (i == j + 1u ? -(float)(j + 1u) : 0.0f);
+    return value / sqrtf((float)((j + 1u) * (j + 2u)));
+}
+
+// comb element (source, target) in the Helmert chart (F = 1,
+// `streams.seismic`): I + sigmoid(scale[3]) (C + Q Z Q^T / rho - I), every
+// thread forming the whole E in the same order for rho, so the elements
+// agree bit for bit without a barrier (S <= 8).
+__device__ __forceinline__ float chart_element(const float *reduced, float inverse, const float *base,
+                                               unsigned long long base_stride, const float *scale,
+                                               unsigned long long scale_stride, unsigned source, unsigned target) {
+    typedef unsigned long long u64;
+    constexpr unsigned N = STREAMS - 1u;
+    const float alpha = scale[2u * scale_stride];
+    float z[N * N > 0u ? N * N : 1u];
+    for (unsigned at = 0; at < N * N; ++at)
+        z[at] = reduced[1u + 2u * STREAMS + at] * inverse * alpha + base[(u64)(2u * STREAMS + at) * base_stride];
+    float own = 0.0f, ratio = 0.0f;
+    for (unsigned i = 0; i < STREAMS; ++i)
+        for (unsigned j = 0; j < STREAMS; ++j) {
+            float value = 0.0f;
+            for (unsigned b = 0; b < N; ++b)
+                for (unsigned a = 0; a < N; ++a)
+                    value += helmert(i, a) * z[a + b * N] * helmert(j, b);
+            const float center = 0.5f / (float)STREAMS + (i == j ? 0.5f : 0.0f);
+            ratio = fmaxf(ratio, -value / center);
+            if (i == source && j == target)
+                own = value;
+        }
+    const float identity = source == target ? 1.0f : 0.0f;
+    const float center = 0.5f / (float)STREAMS + 0.5f * identity;
+    return identity + functions::sigmoid(scale[3u * scale_stride]) * (center + own / (1.0f + ratio) - identity);
+}
 
 // Pre (`own`), post and the Sinkhorn comb (`joined`) of a row from its
 // reduced sums (`reduced[1..1+MIXES]`, scaled by the row's inverse norm on
@@ -47,9 +85,23 @@ __device__ __forceinline__ void publish_coefficients(const float *reduced, float
     constexpr unsigned N2 = STREAMS * STREAMS;
     const unsigned source = threadIdx.x / STREAMS, target = threadIdx.x % STREAMS;
     const bool owns = threadIdx.x < N2;
-    if constexpr (N2 <= 32u) {
+    if constexpr (CHART) {
+        if (owns)
+            joined.put((u64)(STREAMS + threadIdx.x) * joined_stride,
+                       chart_element(reduced, inverse, base, base_stride, scale, scale_stride, source, target));
+        if (threadIdx.x < STREAMS) {
+            const unsigned stream = threadIdx.x;
+            const float pre_mix = reduced[1u + stream] * inverse;
+            const float post_mix = reduced[1u + STREAMS + stream] * inverse;
+            own(stream, functions::sigmoid(pre_mix * scale[0] + base[(u64)stream * base_stride]));
+            joined.put((u64)stream * joined_stride,
+                       2.0f * functions::sigmoid(post_mix * scale[scale_stride] +
+                                                 base[(u64)(STREAMS + stream) * base_stride]));
+        }
+        return;
+    } else if constexpr (N2 <= 32u) {
         if (owns) {
-            constexpr unsigned MASK = (N2 == 32u) ? 0xffffffffu : ((1u << N2) - 1u);
+            constexpr unsigned MASK = (N2 >= 32u) ? 0xffffffffu : ((1u << (N2 % 32u)) - 1u);
             const unsigned at = 2u * STREAMS + threadIdx.x;
             const float comb_mix = reduced[1u + at] * inverse;
             float value = comb_mix * scale[2u * scale_stride] + base[(u64)at * base_stride];

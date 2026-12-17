@@ -2508,6 +2508,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "magnitude-family-raon1"
+version = "0.1.0"
+dependencies = [
+ "magnitude-artifacts",
+ "magnitude-family-common",
+ "magnitude-family-contracts",
+ "serde_json",
+]
+
+[[package]]
 name = "magnitude-family-registry"
 version = "0.1.0"
 dependencies = [
@@ -2523,6 +2533,7 @@ dependencies = [
  "magnitude-family-nemotron-h",
  "magnitude-family-qwen35",
  "magnitude-family-qwen4exp",
+ "magnitude-family-raon1",
 ]
 
 [[package]]

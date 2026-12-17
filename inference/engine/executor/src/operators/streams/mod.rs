@@ -22,7 +22,8 @@ pub(crate) mod graph;
 use crate::error::PlanError;
 use crate::operators::ExitMix;
 use magnitude_family_contracts::{
-    Decoder, ExitNorm, HyperConnectionMixing, ResidualForm, SinkhornInput, WeightKind, WeightScope,
+    Decoder, ExitNorm, HyperConnectionMixing, ResidualForm, SinkhornForm, SinkhornInput, WeightKind,
+    WeightScope,
 };
 use seismic::Element;
 
@@ -46,7 +47,26 @@ pub struct StreamsGeometry<D = u64, M = SinkhornMixing> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StreamsMixing<D = u64, M = SinkhornMixing> {
     LowRank { rank: D },
-    Sinkhorn { input: SinkhornInput, numerics: M },
+    Sinkhorn { input: SinkhornInput, form: SinkhornForm, numerics: M },
+}
+
+/// `stream_mix_sinkhorn`'s `F` under `form`: 0 the softmax comb normalized
+/// by Sinkhorn sweeps, 1 the Helmert chart's comb.
+pub(crate) fn chart(form: SinkhornForm) -> u64 {
+    match form {
+        SinkhornForm::Softmax => 0,
+        SinkhornForm::HelmertChart => 1,
+    }
+}
+
+/// `stream_mix_sinkhorn`'s `C` under `form` over `streams` streams: the comb
+/// coordinates its function and base rows carry, S² softmax logits or the
+/// Helmert chart's (S − 1)².
+pub(crate) fn comb(form: SinkhornForm, streams: u64) -> u64 {
+    match form {
+        SinkhornForm::Softmax => streams * streams,
+        SinkhornForm::HelmertChart => (streams - 1) * (streams - 1),
+    }
 }
 
 /// `stream_mix_sinkhorn`'s `P` under `input`: 1 when a site mixes by the
@@ -166,8 +186,8 @@ impl<D> crate::programs::graph::facts::Numbers<D> for StreamsGeometry<D, D> {
             streams: self.streams,
             mixing: match self.mixing {
                 StreamsMixing::LowRank { rank } => StreamsMixing::LowRank { rank: f(rank) },
-                StreamsMixing::Sinkhorn { input, numerics: iterations } => {
-                    StreamsMixing::Sinkhorn { input, numerics: f(iterations) }
+                StreamsMixing::Sinkhorn { input, form, numerics: iterations } => {
+                    StreamsMixing::Sinkhorn { input, form, numerics: f(iterations) }
                 }
             },
         }
@@ -242,8 +262,8 @@ impl StreamsGeometry {
             streams: self.streams,
             mixing: match self.mixing {
                 StreamsMixing::LowRank { rank } => StreamsMixing::LowRank { rank },
-                StreamsMixing::Sinkhorn { input, numerics } => {
-                    StreamsMixing::Sinkhorn { input, numerics: u64::from(numerics.iterations) }
+                StreamsMixing::Sinkhorn { input, form, numerics } => {
+                    StreamsMixing::Sinkhorn { input, form, numerics: u64::from(numerics.iterations) }
                 }
             },
         }
@@ -265,8 +285,10 @@ impl StreamsGeometry {
                 epsilon,
                 norm_epsilon,
                 input,
+                form,
             } => StreamsMixing::Sinkhorn {
                 input,
+                form,
                 numerics: SinkhornMixing {
                     iterations: u32::try_from(iterations)
                         .map_err(|_| PlanError::Arithmetic("Sinkhorn iterations exceed u32"))?,
@@ -449,10 +471,11 @@ impl BlockStreams {
                 streams: geometry.streams,
                 rank,
             })?),
-            StreamsMixing::Sinkhorn { input, numerics } => Self::Sinkhorn(SinkhornBinding {
+            StreamsMixing::Sinkhorn { input, form, numerics } => Self::Sinkhorn(SinkhornBinding {
                 hidden: geometry.hidden,
                 streams: geometry.streams,
                 input,
+                form,
                 mixing: numerics,
                 exit: sinkhorn_exit()?,
             }),
@@ -468,6 +491,8 @@ pub struct SinkhornBinding {
     pub hidden: u64,
     pub streams: u64,
     pub input: SinkhornInput,
+    /// How its sites form their coefficients (topology: `F`).
+    pub form: SinkhornForm,
     pub mixing: SinkhornMixing,
     /// The collapse the decoder's exit ends the streams with.
     pub exit: SinkhornExit,
@@ -477,6 +502,16 @@ impl SinkhornBinding {
     /// Its sites' `P` (`carried`).
     pub fn carried(&self) -> u64 {
         carried(self.input)
+    }
+
+    /// Its sites' `F` (`chart`).
+    pub fn chart(&self) -> u64 {
+        chart(self.form)
+    }
+
+    /// Its sites' `C` (`comb`).
+    pub fn comb(&self) -> u64 {
+        comb(self.form, self.streams)
     }
 }
 

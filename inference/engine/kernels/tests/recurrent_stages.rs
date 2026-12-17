@@ -119,6 +119,10 @@ struct Case {
     decay_lower: Option<f32>,
     /// The recurrent norm weights (W).
     norm: Vec<f32>,
+    /// A write gate's offsets e per row and value head ([rows, NV]), which
+    /// Kimi Delta Attention's beta operand carries after the erase logits
+    /// (BV = 2 NV, Raon Delta Attention); empty without one.
+    write: Vec<f32>,
     window: Vec<f32>,
     delta: Vec<f32>,
     tape: Vec<f32>,
@@ -362,12 +366,41 @@ impl Case {
             time_bias,
             decay_lower: None,
             norm,
+            write: Vec::new(),
             window,
             delta,
             tape,
             trace: Default::default(),
             bounds: Default::default(),
         }
+    }
+
+    /// A write gate (Raon Delta Attention): offsets e in (-3, 3) after each
+    /// row's erase logits, so v scales by sigmoid(b + e) / sigmoid(b).
+    fn with_write_gate(mut self) -> Self {
+        let mut random = Random(0x7277 + self.rows as u64);
+        let bf16 = self.bf16;
+        self.write = (0..self.rows * self.geometry.value_heads)
+            .map(|_| random.next() * 3.0)
+            .map(|value| if bf16 { bf16_round(value) } else { value })
+            .collect();
+        self
+    }
+
+    /// beta's operand width: NV, or 2 NV under a write gate.
+    fn beta_width(&self) -> usize {
+        self.geometry.value_heads * if self.write.is_empty() { 1 } else { 2 }
+    }
+
+    /// The factor value head `head`'s v takes at `row`: sigmoid(b + e) /
+    /// sigmoid(b) under a write gate, else 1.
+    fn value_scale(&self, row: usize, head: usize, beta_input: f64) -> f64 {
+        if self.write.is_empty() {
+            return 1.0;
+        }
+        let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
+        let offset = f64::from(self.write[row * self.geometry.value_heads + head]);
+        sigmoid(beta_input + offset) / sigmoid(beta_input)
     }
 
     /// Kimi Delta Attention's decay: log d = lower * sigmoid(-rate * (a +
@@ -415,6 +448,12 @@ impl Case {
             time_bias: self.time_bias.clone(),
             decay_lower: self.decay_lower,
             norm: self.norm.clone(),
+            write: if self.write.is_empty() {
+                Vec::new()
+            } else {
+                let nv = self.geometry.value_heads;
+                self.write[first * nv..(first + rows) * nv].to_vec()
+            },
             window,
             delta,
             tape,
@@ -440,9 +479,13 @@ impl Case {
         let g = self.geometry;
         let (channels, z, decays) = (g.channels(), g.value_heads * g.width, g.decays());
         let mut operands = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        for row in self.projection.chunks_exact(g.projection_width()) {
+        let nv = g.value_heads;
+        for (index, row) in self.projection.chunks_exact(g.projection_width()).enumerate() {
             operands[0].extend_from_slice(&row[..channels]);
             operands[1].extend_from_slice(&row[channels + z + decays..]);
+            if !self.write.is_empty() {
+                operands[1].extend_from_slice(&self.write[index * nv..(index + 1) * nv]);
+            }
             operands[2].extend_from_slice(&row[channels..channels + z]);
             operands[3].extend_from_slice(&row[channels + z..channels + z + decays]);
         }
@@ -727,7 +770,9 @@ impl Case {
                             absolute_key += (s[column] * key[column]).abs();
                         }
                         let decayed = norm_of(s);
-                        let difference = prepared[(2 * nk + value_head) * w + state_row] - remembered;
+                        let difference = prepared[(2 * nk + value_head) * w + state_row]
+                            * self.value_scale(row, value_head, beta_input)
+                            - remembered;
                         let residual = difference * beta;
                         if let Some(entry) = entry {
                             tape[entry + value_head * w + state_row] = residual as f32;
@@ -872,7 +917,7 @@ impl Case {
             let [projection, beta, gate, decay] = self.operands();
             vec![
                 floats(vec![self.rows, g.channels()], &projection),
-                floats(vec![self.rows, g.value_heads], &beta),
+                floats(vec![self.rows, self.beta_width()], &beta),
                 floats(vec![self.rows, g.value_heads * g.width], &gate),
                 floats(vec![self.rows, g.decays()], &decay),
             ]
@@ -1083,7 +1128,7 @@ impl Case {
                 let [projection, beta, gate, decay] = self.operands();
                 Inputs::Kimi {
                     projection: from_activation(&[rows, g.channels() as u64], &projection),
-                    beta: from_activation(&[rows, g.value_heads as u64], &beta),
+                    beta: from_activation(&[rows, self.beta_width() as u64], &beta),
                     gate: from_activation(&[rows, (g.value_heads * g.width) as u64], &gate),
                     decay: from_activation(&[rows, g.decays() as u64], &decay),
                     lower,
@@ -1142,12 +1187,17 @@ impl Case {
                 spec
             };
         }
-        NativeSpecialization::new()
+        let spec = NativeSpecialization::new()
             .with_static("NK", g.key_heads as u64)
             .with_static("NV", g.value_heads as u64)
             .with_static("W", g.width as u64)
             .with_static("C", g.convolution as u64)
-            .with_param("ROWS", rows)
+            .with_param("ROWS", rows);
+        if self.per_channel() {
+            spec.with_static("BV", self.beta_width() as u64)
+        } else {
+            spec
+        }
     }
 
     /// The step with `ROWS` state rows per threadgroup or work item.
@@ -2925,6 +2975,88 @@ fn per_channel_decay_matches_the_portable_body_on(entries: &PerChannelEntries) {
                 &oracle,
                 between(entries.chunk_form(), ORACLE),
             );
+        }
+    }
+}
+
+/// Raon Delta Attention's write gate (beta's operand b | e, BV = 2 NV): the
+/// step and the chunk against the interpreted body over short and chunked
+/// slots from tape versions, the host model against the body; and at Raon
+/// 1's geometry (40 heads of 128) decode and a chunked prefill against the
+/// host model in BF16.
+#[test]
+fn write_gate_matches_the_portable_body_and_the_host_model() {
+    for device in devices() {
+        write_gate_matches_the_portable_body_and_the_host_model_on(&PerChannelEntries::native(&device));
+    }
+}
+
+fn write_gate_matches_the_portable_body_and_the_host_model_on(entries: &PerChannelEntries) {
+    let geometry = Geometry { decay_width: SMALL.width, banks: 7, tape: 3, ..SMALL };
+    let version = |rows, stop, previous, following, taped| SlotCase { rows, stop, previous, following, taped };
+    let case = Case::new(
+        geometry,
+        64,
+        vec![version(5, 2, 1, 4, 2), version(43, 37, 2, 5, 3), version(9, 9, 0, 6, 0)],
+        false,
+        71,
+    )
+    .with_bounded_decay()
+    .with_sigmoid_gate()
+    .with_write_gate();
+    let label = format!("{} write gate", entries.backend);
+    let oracle = case.oracle();
+    check(&format!("{label}: host vs body"), &case, &case.host(), &oracle, host_against_body());
+    check(
+        &format!("{label}: step"),
+        &case,
+        &(entries.step)(&case, Element::f32()),
+        &oracle,
+        between(entries.step_form(), ORACLE),
+    );
+    for (mapping, chunk) in &entries.chunks {
+        check(
+            &format!("{label}: {mapping}"),
+            &case,
+            &chunk(&case, Element::f32()),
+            &oracle,
+            between(entries.chunk_form(), ORACLE),
+        );
+    }
+    let raon = Geometry {
+        key_heads: 40,
+        value_heads: 40,
+        width: 128,
+        decay_width: 128,
+        convolution: 4,
+        banks: 5,
+        tape: 0,
+    };
+    for (name, rows, slots) in [("decode", 1, vec![slot(1, 1, 1, 3)]), ("prefill 21", 21, vec![slot(21, 18, 1, 3)])] {
+        let label = format!("{} Raon write gate {name}", entries.backend);
+        let case = Case::new(raon, rows, slots, false, 73)
+            .with_bf16_activations()
+            .with_bounded_decay()
+            .with_sigmoid_gate()
+            .with_write_gate();
+        let host = case.host();
+        check(
+            &format!("{label}: step"),
+            &case,
+            &(entries.step)(&case, Element::bf16()),
+            &host,
+            against_host(entries.step_form()),
+        );
+        if rows > SEQUENTIAL_ROWS {
+            for (mapping, chunk) in &entries.chunks {
+                check(
+                    &format!("{label}: {mapping}"),
+                    &case,
+                    &chunk(&case, Element::bf16()),
+                    &host,
+                    against_host(entries.chunk_form()),
+                );
+            }
         }
     }
 }

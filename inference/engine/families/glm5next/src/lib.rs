@@ -49,6 +49,7 @@ use magnitude_artifacts::{
 use magnitude_family_common::{Metadata, Tensors, binders};
 use magnitude_family_contracts::{
     checked_product, ActivationDType, ActivationFunction, Attention, AttentionGate, AttentionSinks,
+    BetaForm,
     Block,
     Candidates, DecayGate, Decoder, DenseFfn, EmbeddingScale, EntryForm, ExitForm, ExitNorm,
     ExitSite, FamilyError, FamilyId, FeedForwardUp, GateFunction,
@@ -224,7 +225,16 @@ impl Geometry {
     /// streams, its mixed input normalized by `{norm}.weight`.
     fn sited(&self, layer: &mut Layer, site: &str, norm: &str, op: Operator) -> Result<Sublayer, FamilyError> {
         let mut weight = |name: &str, shape: &[u64]| layer.weight(name, shape);
-        binders::sinkhorn_sited(&mut weight, self.streams, self.hidden, self.epsilon, site, norm, op)
+        binders::sinkhorn_sited(
+            &mut weight,
+            self.streams,
+            self.hidden,
+            self.epsilon,
+            magnitude_family_contracts::SinkhornForm::Softmax,
+            site,
+            norm,
+            op,
+        )
     }
 
     /// One plain-residual sublayer (the MTP head's), its input normalized by
@@ -270,6 +280,7 @@ impl Geometry {
                 merge,
             )?,
             beta: layer.weight("ssm_beta.weight", &[heads, hidden])?,
+            beta_form: BetaForm::Plain,
             decay: RecurrentDecay::PerChannel {
                 projection: self.low_rank(layer, "ssm_f_a.weight", "ssm_f_b.weight")?,
                 bias: layer.weight("ssm_dt.bias", &[inner])?,
@@ -310,6 +321,7 @@ impl Geometry {
         let query_keys = QueryKeys::Absorbed {
             weight: layer.merged("attn_k_b.weight", &[heads, latent, self.key_width])?,
             width: self.key_width,
+            tail: 0,
         };
         let rows = ProjectedRows {
             key: layer.weight("attn_kv_a_mqa.weight", &[latent, hidden])?,
@@ -348,6 +360,7 @@ impl Geometry {
                 rank: self.value_width,
                 a: layer.merged("attn_v_b.weight", &[heads, self.value_width, latent])?,
                 b: layer.weight("attn_output.weight", &[hidden, product(&[heads, self.value_width])?])?,
+                gate: None,
             },
         })
     }
@@ -647,6 +660,7 @@ pub fn inspect_components(
                     epsilon: m.positive_number("hyper_connection.epsilon")?,
                     norm_epsilon: geometry.epsilon,
                     input: SinkhornInput::OwnSite,
+                    form: magnitude_family_contracts::SinkhornForm::Softmax,
                 },
             }),
             entry: EntryForm {

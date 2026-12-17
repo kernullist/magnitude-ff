@@ -367,6 +367,15 @@ impl<'a> Metadata<'a> {
         self.required(key, value)
     }
 
+    /// A required array of text.
+    pub fn strings(&self, key: &str) -> Result<Vec<String>, HeaderError> {
+        let value = self.array(key, "an array of text", None, |element| match element {
+            Element::String(text) => Some(text.to_owned()),
+            _ => None,
+        })?;
+        self.required(key, value)
+    }
+
     /// One nonnegative integer per layer, stated as an array.
     pub fn layer_counts(&self, key: &str, layers: u64) -> Result<Vec<u64>, HeaderError> {
         let value = self.array(

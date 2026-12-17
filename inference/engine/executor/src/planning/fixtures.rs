@@ -504,7 +504,7 @@ pub fn sinkhorn_fixture_definition_over(
     let (hidden, wide) = (decoder.hidden, streams * decoder.hidden);
     decoder.residual = ResidualForm::HyperConnections(HyperConnections {
         streams,
-        mixing: HyperConnectionMixing::Sinkhorn { iterations: 20, epsilon: 1e-6, norm_epsilon: 1e-6, input },
+        mixing: HyperConnectionMixing::Sinkhorn { form: magnitude_family_contracts::SinkhornForm::Softmax, iterations: 20, epsilon: 1e-6, norm_epsilon: 1e-6, input },
     });
     let rms = |name: &str| RmsNorm { weight: descriptor(name, &[hidden]), epsilon: 1e-6 };
     let mixes = (2 + streams) * streams;
@@ -581,7 +581,7 @@ pub fn glm_slice_fixture_definition() -> ModelDefinition {
         down: descriptor(down, &[RANK, hidden]),
         up: descriptor(up, &[inner, RANK]),
     };
-    let kda = Operator::GatedDelta(Box::new(GatedDelta {
+    let kda = Operator::GatedDelta(Box::new(GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
         convolution_width: 4,
         key_heads: heads,
         value_heads: heads,
@@ -713,7 +713,7 @@ pub fn glm_slice_b_fixture() -> (ModelDefinition, PackageManifest) {
             norm: rms("attn_q_a_norm", QUERY_RANK),
             up: fp8("attn_q_b", &[HEADS * HEAD, QUERY_RANK]),
         },
-        query_keys: QueryKeys::Absorbed { weight: merged("attn_k_b", &[HEADS, LATENT, HEAD]), width: HEAD },
+        query_keys: QueryKeys::Absorbed { tail: 0, weight: merged("attn_k_b", &[HEADS, LATENT, HEAD]), width: HEAD },
         gate: AttentionGate::None,
         query_norm: HeadNorm::None,
         history: vec![HistorySource {
@@ -735,7 +735,7 @@ pub fn glm_slice_b_fixture() -> (ModelDefinition, PackageManifest) {
         log_scale: None,
         media_rows: MediaRowAttention::Causal,
         sinks: magnitude_family_contracts::AttentionSinks::None,
-        output: OutputProjection::GroupedLowRank {
+        output: OutputProjection::GroupedLowRank { gate: None,
             groups: HEADS,
             rank: HEAD,
             a: merged("attn_v_b", &[HEADS, HEAD, LATENT]),
@@ -1030,7 +1030,7 @@ pub fn qwen4exp_fixture_definition_of(attention_blocks: u64, experts: u64) -> Mo
     // CUDA's gated delta step admits value heads in fours.
     let (key_heads, value_heads) = (1, 4);
     let channels = (2 * key_heads + value_heads) * STATE;
-    let gated_delta = Operator::GatedDelta(Box::new(GatedDelta {
+    let gated_delta = Operator::GatedDelta(Box::new(GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
         convolution_width: 4,
         key_heads,
         value_heads,

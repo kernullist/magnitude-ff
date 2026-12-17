@@ -752,14 +752,40 @@ const V41_NORM_EPSILON: f32 = 1e-20;
 const GLM: (usize, usize, usize) = (4096, 4, 20);
 const GLM_EPSILONS: (f32, f32) = (1e-6, 1e-5);
 
-/// One Sinkhorn site's weights: `function [(2 + S) S, S H]`, `base`,
-/// `scale [3]`, at magnitudes that put every mix at O(1), and its mixing's
-/// epsilon and RMS statistic's epsilon.
+/// Raon 1's mix sites (`hyper_connection.count`, `.epsilon` for both the
+/// RMS statistic and the unread mixing epsilon): H, S, and no iterations,
+/// the comb forming in the Helmert chart.
+const RAON: (usize, usize, usize) = (2560, 4, 0);
+const RAON_EPSILONS: (f32, f32) = (1e-5, 1e-5);
+
+/// One Sinkhorn site's weights: `function [2 S + C, S H]`, `base`,
+/// `scale [3 + F]`, at magnitudes that put every mix at O(1), and its
+/// mixing's epsilon and RMS statistic's epsilon. `chart` forms comb in the
+/// Helmert chart (F = 1, C = (S - 1)^2), else by softmax and Sinkhorn
+/// sweeps (F = 0, C = S^2).
 struct Sinkhorn {
     function: Vec<f32>,
     base: Vec<f32>,
     scale: Vec<f32>,
     epsilons: (f32, f32),
+    chart: bool,
+}
+
+/// The Helmert basis' entry `Q[i, j]` of the S x (S - 1) chart.
+fn helmert(i: usize, j: usize) -> f64 {
+    let value = if i <= j {
+        1.0
+    } else if i == j + 1 {
+        -((j + 1) as f64)
+    } else {
+        0.0
+    };
+    value / (((j + 1) * (j + 2)) as f64).sqrt()
+}
+
+/// A row's mix count: `2 S + S^2`, or `2 S + (S - 1)^2` in the chart.
+fn mix_count(s: usize, chart: bool) -> usize {
+    if chart { 2 * s + (s - 1) * (s - 1) } else { 2 * s + s * s }
 }
 
 impl Sinkhorn {
@@ -768,12 +794,17 @@ impl Sinkhorn {
     }
 
     fn with_epsilons(h: usize, s: usize, seed: u32, epsilons: (f32, f32)) -> Self {
-        let mixes = (2 + s) * s;
+        Self::formed(h, s, seed, epsilons, false)
+    }
+
+    fn formed(h: usize, s: usize, seed: u32, epsilons: (f32, f32), chart: bool) -> Self {
+        let mixes = mix_count(s, chart);
         Self {
             function: pattern(mixes * s * h, seed, 4.0 / ((s * h) as f32).sqrt()),
             base: pattern(mixes, seed + 1, 1.0),
-            scale: vec![0.6, 0.9, 1.7],
+            scale: if chart { vec![0.6, 0.9, 1.7, 0.4] } else { vec![0.6, 0.9, 1.7] },
             epsilons,
+            chart,
         }
     }
 
@@ -791,7 +822,7 @@ impl Sinkhorn {
         s: usize,
         iterations: usize,
     ) -> [Vec<f64>; 3] {
-        let (width, mixes) = (s * h, (2 + s) * s);
+        let (width, mixes) = (s * h, mix_count(s, self.chart));
         let (epsilon, norm_epsilon) = (f64::from(self.epsilons.0), f64::from(self.epsilons.1));
         let sigmoid = |v: f64| 1.0 / (1.0 + (-v).exp());
         let (mut input, mut pre, mut join) = (Vec::new(), Vec::new(), Vec::new());
@@ -813,10 +844,35 @@ impl Sinkhorn {
                 |i: usize| f64::from(self.scale[i]),
                 |i: usize| f64::from(self.base[i]),
             );
-            pre.extend((0..s).map(|i| sigmoid(m[i] * scale(0) + base(i)) + epsilon));
+            let pre_epsilon = if self.chart { 0.0 } else { epsilon };
+            pre.extend((0..s).map(|i| sigmoid(m[i] * scale(0) + base(i)) + pre_epsilon));
             join.extend((0..s).map(|i| 2.0 * sigmoid(m[s + i] * scale(1) + base(s + i))));
             let mut comb = vec![vec![0.0f64; s]; s];
-            for (source, values) in comb.iter_mut().enumerate() {
+            if self.chart {
+                // E = Q Z Q^T, Z[a, b] = z[a + b (S - 1)]; rho = 1 + max(0,
+                // max(-E / C)); comb = I + sigmoid(eta) (C + E / rho - I).
+                let n = s - 1;
+                let z = |a: usize, b: usize| m[2 * s + a + b * n] * scale(2) + base(2 * s + a + b * n);
+                let center = |i: usize, j: usize| 0.5 / s as f64 + if i == j { 0.5 } else { 0.0 };
+                let mut ratio = 0.0f64;
+                for (i, values) in comb.iter_mut().enumerate() {
+                    for (j, value) in values.iter_mut().enumerate() {
+                        *value = (0..n)
+                            .flat_map(|a| (0..n).map(move |b| (a, b)))
+                            .map(|(a, b)| helmert(i, a) * z(a, b) * helmert(j, b))
+                            .sum();
+                        ratio = ratio.max(-*value / center(i, j));
+                    }
+                }
+                let gate = sigmoid(scale(3));
+                for (i, values) in comb.iter_mut().enumerate() {
+                    for (j, value) in values.iter_mut().enumerate() {
+                        let identity = if i == j { 1.0 } else { 0.0 };
+                        *value = identity + gate * (center(i, j) + *value / (1.0 + ratio) - identity);
+                    }
+                }
+            }
+            for (source, values) in comb.iter_mut().enumerate().filter(|_| !self.chart) {
                 for (target, value) in values.iter_mut().enumerate() {
                     let at = 2 * s + source * s + target;
                     *value = m[at] * scale(2) + base(at);
@@ -835,7 +891,7 @@ impl Sinkhorn {
                     }
                 }
             };
-            for sweep in 0..iterations {
+            for sweep in (0..iterations).filter(|_| !self.chart) {
                 if sweep > 0 {
                     for values in comb.iter_mut() {
                         let sum: f64 = values.iter().sum();
@@ -872,12 +928,12 @@ impl Sinkhorn {
         (h, s, n): (usize, usize, usize),
     ) -> [Vec<f32>; 3] {
         let charges = seismic::Charges::tally(device);
-        let mixes = (2 + s) * s;
+        let mixes = mix_count(s, self.chart);
         let carried = usize::from(previous.is_some());
         let site = at_defaults(
             device,
             stream_mix_sinkhorn::native_entry(),
-            &[("H", h as u64), ("S", s as u64), ("P", carried as u64)],
+            &[("H", h as u64), ("S", s as u64), ("P", carried as u64), ("F", u64::from(self.chart))],
         )
         .unwrap()
         .call(&charges, stream_mix_sinkhorn::Args {
@@ -885,7 +941,7 @@ impl Sinkhorn {
             previous: &tensor(device, DType::F32, &[rows, carried * s], previous.unwrap_or(&[])),
             function: &tensor(device, DType::F32, &[mixes, s * h], &self.function),
             base: &tensor(device, DType::F32, &[mixes], &self.base),
-            scale: &tensor(device, DType::F32, &[3], &self.scale),
+            scale: &tensor(device, DType::F32, &[self.scale.len()], &self.scale),
             epsilon: self.epsilons.0,
             norm_epsilon: self.epsilons.1,
             iterations: u32::try_from(n).unwrap(),
@@ -1040,11 +1096,11 @@ fn portable_sinkhorn_site_matches_the_single_pass_formulas() {
     let (h, s, n, rows) = (64, 4, V41.2, 3);
     let width = s * h;
     let x = pattern(rows * width, 21, 3.0);
-    for carries in [true, false] {
+    for (carries, chart) in [(true, false), (false, false), (false, true)] {
         let mut carried = carries.then(|| narrow(&entry_pre(rows, s)));
         for seed in [31, 41] {
-            let site = Sinkhorn::new(h, s, seed);
-            let mixes = (2 + s) * s;
+            let site = Sinkhorn::formed(h, s, seed, (V41_EPSILON, V41_NORM_EPSILON), chart);
+            let mixes = mix_count(s, chart);
             let previous = carried.clone().unwrap_or_default();
             let elements = ElementBindings::new();
             let logical = module
@@ -1059,7 +1115,7 @@ fn portable_sinkhorn_site_matches_the_single_pass_formulas() {
                 (vec![rows, previous.len() / rows], previous),
                 (vec![mixes, width], site.function.clone()),
                 (vec![mixes], site.base.clone()),
-                (vec![3], site.scale.clone()),
+                (vec![site.scale.len()], site.scale.clone()),
             ];
             let mut arguments = tensors
                 .into_iter()
@@ -1103,7 +1159,7 @@ fn portable_sinkhorn_site_matches_the_single_pass_formulas() {
                 .zip(portable.iter().zip([&input, &pre, &join]))
             {
                 assert_close(
-                    &format!("portable carries {carries} seed {seed} {name}"),
+                    &format!("portable carries {carries} chart {chart} seed {seed} {name}"),
                     actual,
                     expected,
                     1e-6,
@@ -1156,6 +1212,19 @@ fn native_mean_exit_collapses_three_streams_exactly() {
     check_sinkhorn_sites((h, 3, iterations), GLM_EPSILONS, false, &[1, 9, 17]);
 }
 
+/// The natives at Raon 1's geometry, the comb formed in the Helmert chart
+/// (`SinkhornForm::HelmertChart`), each site mixing by its own pre and the
+/// exit the streams' mean: one decode row, the last decode row, and the two
+/// prefill tilings; and at three and eight streams, the chart's odd and
+/// widest forms.
+#[test]
+fn native_chart_sites_and_mean_exit_match_the_formulas() {
+    check_sites(RAON, RAON_EPSILONS, false, true, &[1, 8, 9, 17]);
+    let (h, _, iterations) = RAON;
+    check_sites((h, 3, iterations), RAON_EPSILONS, false, true, &[1, 9]);
+    check_sites((1024, 8, iterations), RAON_EPSILONS, false, true, &[1, 9]);
+}
+
 /// Two consecutive Sinkhorn sites at `geometry` (H, S, iterations) under
 /// `epsilons`, at each of `row_counts`, each joined by the comb scatter and
 /// the second reading the streams the first left: with `carries`, each
@@ -1172,9 +1241,21 @@ fn check_sinkhorn_sites(
     carries: bool,
     row_counts: &[usize],
 ) {
+    check_sites(geometry, epsilons, carries, false, row_counts);
+}
+
+/// [`check_sinkhorn_sites`], the comb formed in the Helmert chart when
+/// `chart`.
+fn check_sites(
+    geometry: (usize, usize, usize),
+    epsilons: (f32, f32),
+    carries: bool,
+    chart: bool,
+    row_counts: &[usize],
+) {
     let (h, s, n) = geometry;
     let width = s * h;
-    let sites = [51, 61].map(|seed| Sinkhorn::with_epsilons(h, s, seed, epsilons));
+    let sites = [51, 61].map(|seed| Sinkhorn::formed(h, s, seed, epsilons, chart));
     for &rows in row_counts {
         let mut x = pattern(rows * width, 71 + rows as u32, 2.0);
         for (index, value) in x.iter_mut().enumerate() {
@@ -1490,7 +1571,8 @@ fn native_sinkhorn_split_timing() {
             &seismic::NativeSpecialization::new()
                 .with_static("H", h as u64)
                 .with_static("S", s as u64)
-                .with_static("P", 1),
+                .with_static("P", 1)
+                .with_static("F", 0),
         )
         .unwrap();
     let kernel = declared::prepared(&device, &stream_mix_sinkhorn::native_entry(), &specialization).unwrap();

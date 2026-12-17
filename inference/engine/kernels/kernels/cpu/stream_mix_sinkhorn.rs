@@ -2,7 +2,8 @@
 // one work item per row, which projects its flattened streams by every
 // function row under the row's one RMS statistic, forms pre, post and the
 // Sinkhorn comb in place, and mixes the streams by the previous site's pre
-// (P = 1, publishing its own for the next) or its own (P = 0).
+// (P = 1, publishing its own for the next) or its own (P = 0). F = 1 forms
+// comb in the Helmert chart (no epsilon, no sweeps) instead of by Sinkhorn.
 
 use lib::core::{activation, functions, reduce};
 
@@ -25,7 +26,8 @@ fn stream_mix_sinkhorn<L: Isa, E: Elements>(
 ) {
     let row = group[0] as usize;
     let (h, s) = (cx.dim_h() as usize, cx.dim_s() as usize);
-    let mix_count = 2 * s + s * s;
+    let chart = cx.dim_f() > 0;
+    let mix_count = if chart { 2 * s + (s - 1) * (s - 1) } else { 2 * s + s * s };
     let (epsilon, norm_epsilon) = (cx.arg_epsilon(), cx.arg_norm_epsilon());
     let (hidden, function, base, scale) =
         (cx.arg_hidden(), cx.arg_function(), cx.arg_base(), cx.arg_scale());
@@ -65,40 +67,45 @@ fn stream_mix_sinkhorn<L: Isa, E: Elements>(
     let (input, mut join) = unsafe { (cx.result_0().row_mut([row, 0]), cx.result_2().row_mut([row, 0])) };
     let mut pre = [0.0f32; MAX_STREAMS];
     for stream in 0..s {
-        pre[stream] = activation::sigmoid(mix[stream] * scale.get([0]) + base.get([stream])) + epsilon;
+        let gate = activation::sigmoid(mix[stream] * scale.get([0]) + base.get([stream]));
+        pre[stream] = if chart { gate } else { gate + epsilon };
         join.set(stream, 2.0 * activation::sigmoid(mix[s + stream] * scale.get([1]) + base.get([s + stream])));
     }
     let pre = &pre[..s];
     let mut comb = [[0.0f32; MAX_STREAMS]; MAX_STREAMS];
-    for (source, values) in comb.iter_mut().enumerate().take(s) {
-        let values = &mut values[..s];
-        for (target, value) in values.iter_mut().enumerate() {
-            let at = 2 * s + source * s + target;
-            *value = mix[at] * scale.get([2]) + base.get([at]);
-        }
-        let maximum = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let mut total = 0.0f32;
-        for value in values.iter_mut() {
-            *value = (*value - maximum).exp();
-            total += *value;
-        }
-        for value in values.iter_mut() {
-            *value = *value / total + epsilon;
-        }
-    }
-    for sweep in 0..cx.arg_iterations() {
-        if sweep > 0 {
-            for values in comb.iter_mut().take(s) {
-                let sum: f32 = values[..s].iter().fold(0.0, |sum, value| sum + value);
-                for value in &mut values[..s] {
-                    *value /= sum + epsilon;
-                }
+    if chart {
+        chart_comb(s, |at| mix[at] * scale.get([2]) + base.get([at]), scale.get([3]), &mut comb);
+    } else {
+        for (source, values) in comb.iter_mut().enumerate().take(s) {
+            let values = &mut values[..s];
+            for (target, value) in values.iter_mut().enumerate() {
+                let at = 2 * s + source * s + target;
+                *value = mix[at] * scale.get([2]) + base.get([at]);
+            }
+            let maximum = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let mut total = 0.0f32;
+            for value in values.iter_mut() {
+                *value = (*value - maximum).exp();
+                total += *value;
+            }
+            for value in values.iter_mut() {
+                *value = *value / total + epsilon;
             }
         }
-        for target in 0..s {
-            let sum: f32 = (0..s).fold(0.0, |sum, source| sum + comb[source][target]);
-            for values in comb.iter_mut().take(s) {
-                values[target] /= sum + epsilon;
+        for sweep in 0..cx.arg_iterations() {
+            if sweep > 0 {
+                for values in comb.iter_mut().take(s) {
+                    let sum: f32 = values[..s].iter().fold(0.0, |sum, value| sum + value);
+                    for value in &mut values[..s] {
+                        *value /= sum + epsilon;
+                    }
+                }
+            }
+            for target in 0..s {
+                let sum: f32 = (0..s).fold(0.0, |sum, source| sum + comb[source][target]);
+                for values in comb.iter_mut().take(s) {
+                    values[target] /= sum + epsilon;
+                }
             }
         }
     }
@@ -113,4 +120,52 @@ fn stream_mix_sinkhorn<L: Isa, E: Elements>(
         pre
     };
     functions::collapse(carried.len(), |stream| carried[stream], |stream| streams[stream], input);
+}
+
+/// The Helmert basis' entry `Q[i, j]` of the S x (S - 1) chart.
+#[inline(always)]
+fn helmert(i: usize, j: usize) -> f32 {
+    let value = if i <= j {
+        1.0
+    } else if i == j + 1 {
+        -((j + 1) as f32)
+    } else {
+        0.0
+    };
+    value / (((j + 1) * (j + 2)) as f32).sqrt()
+}
+
+/// comb in the Helmert chart from its `(S - 1)^2` coordinates `z(at)` (at
+/// `2S + a + b (S - 1)`) and the gate's logit `eta`, source major:
+/// `I + sigmoid(eta) (C + Q Z Q^T / rho - I)` (`streams.seismic`).
+#[inline(always)]
+fn chart_comb(s: usize, z: impl Fn(usize) -> f32, eta: f32, comb: &mut [[f32; MAX_STREAMS]; MAX_STREAMS]) {
+    let n = s - 1;
+    let mut coordinates = [[0.0f32; MAX_STREAMS]; MAX_STREAMS];
+    for (b, column) in coordinates.iter_mut().enumerate().take(n) {
+        for (a, value) in column.iter_mut().enumerate().take(n) {
+            *value = z(2 * s + a + b * n);
+        }
+    }
+    let center = |source: usize, target: usize| if source == target { 0.5 + 0.5 / s as f32 } else { 0.5 / s as f32 };
+    let mut ratio = 0.0f32;
+    for source in 0..s {
+        for target in 0..s {
+            let mut value = 0.0f32;
+            for (b, column) in coordinates.iter().enumerate().take(n) {
+                for (a, coordinate) in column.iter().enumerate().take(n) {
+                    value += helmert(source, a) * coordinate * helmert(target, b);
+                }
+            }
+            comb[source][target] = value;
+            ratio = ratio.max(-value / center(source, target));
+        }
+    }
+    let gate = activation::sigmoid(eta);
+    for (source, values) in comb.iter_mut().enumerate().take(s) {
+        for (target, value) in values.iter_mut().enumerate().take(s) {
+            let identity = if source == target { 1.0 } else { 0.0 };
+            *value = identity + gate * (center(source, target) + *value / (1.0 + ratio) - identity);
+        }
+    }
 }

@@ -1148,7 +1148,7 @@ mod tests {
 
     #[test]
     fn derives_target_recurrent_and_dense_head_layouts() {
-        let recurrent = GatedDelta {
+        let recurrent = GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
             convolution_width: 4,
             key_heads: 2,
             value_heads: 4,

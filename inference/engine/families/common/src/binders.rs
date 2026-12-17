@@ -13,7 +13,7 @@ use magnitude_family_contracts::{
     OutputForm, OutputProjection, ProjectedRows, QueryKeys, QueryProjection, RmsNorm, Rotary,
     RotaryLayout, RotaryPairing, RotaryPlacement, RouteNormalization, RoutedFfn, Router,
     RouterInput, RowProducer, RowRounding, ScoreFunction, SharedExpert, SharedExpertGate,
-    SinkhornSite, Sublayer, TokenDomain, ValueNorm, ValueSource, WeightDescriptor,
+    SinkhornForm, SinkhornSite, Sublayer, TokenDomain, ValueNorm, ValueSource, WeightDescriptor,
     checked_product, grouped_output_columns,
 };
 
@@ -67,18 +67,19 @@ pub fn sinkhorn_sited(
     streams: u64,
     hidden: u64,
     epsilon: f64,
+    form: SinkhornForm,
     site: &str,
     norm: &str,
     op: Operator,
 ) -> Result<Sublayer, FamilyError> {
-    let mixes = product(&[2 + streams, streams])?;
+    let mixes = form.mixes(streams).map_err(|error| FamilyError::invalid(error.to_string()))?;
     let wide = product(&[streams, hidden])?;
     Ok(Sublayer {
         input: InputNorm::HyperConnectionMix(HyperConnectionInput {
             site: HyperConnectionWeights::Sinkhorn(SinkhornSite {
                 function: weight(&format!("hc_{site}_fn.weight"), &[mixes, wide])?,
                 base: weight(&format!("hc_{site}_base.weight"), &[mixes])?,
-                scale: weight(&format!("hc_{site}_scale.weight"), &[3])?,
+                scale: weight(&format!("hc_{site}_scale.weight"), &[form.scales()])?,
             }),
             norm: Some(RmsNorm {
                 weight: weight(&format!("{norm}.weight"), &[hidden])?,
@@ -250,6 +251,7 @@ pub fn mla_window_attention(
             rank: output_rank,
             a: weight("attn_output_a.weight", &[ranks, columns])?,
             b: weight("attn_output_b.weight", &[hidden, ranks])?,
+            gate: None,
         },
     })
 }

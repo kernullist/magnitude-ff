@@ -108,7 +108,7 @@ fn slice_a_binds_every_layer_zero_form_from_its_header() {
         decoder.residual,
         ResidualForm::HyperConnections(magnitude_family_contracts::HyperConnections {
             streams,
-            mixing: HyperConnectionMixing::Sinkhorn {
+            mixing: HyperConnectionMixing::Sinkhorn { form: magnitude_family_contracts::SinkhornForm::Softmax,
                 iterations: integer(&directory, "hyper_connection.sinkhorn_iterations"),
                 epsilon: number(&directory, "hyper_connection.epsilon"),
                 norm_epsilon: epsilon,
@@ -265,7 +265,7 @@ fn check_attention(
         &attention.sinks,
         magnitude_family_contracts::AttentionSinks::Static(sinks) if sinks.shape == [heads]
     ));
-    let OutputProjection::GroupedLowRank {
+    let OutputProjection::GroupedLowRank { gate: _,
         groups: g,
         rank: r,
         a,

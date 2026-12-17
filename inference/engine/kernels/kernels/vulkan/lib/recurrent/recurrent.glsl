@@ -137,7 +137,13 @@ void recurrent_gates(recurrent_inputs in_, uint64_t row, uint head, out float be
 // head * W + i of a row. A rule's library defines RECURRENT_DECAYS and
 // RECURRENT_GATE_FIRST before it includes this file and the two functions
 // after it (Kimi's: `kimi.glsl`); Gated DeltaNet's, columns of the projection
-// row (`recurrent_gates`), are the default.
+// row (`recurrent_gates`), are the default. A rule whose value heads' v take a
+// factor before the rule reads them (Kimi's write gate) defines
+// RECURRENT_WRITES as 1 and `recurrent_value_scale`, the factor of value head
+// `head`'s convolved v at a row; otherwise no v is scaled.
+#ifndef RECURRENT_WRITES
+#define RECURRENT_WRITES 0
+#endif
 #ifndef RECURRENT_DECAYS
 #define RECURRENT_DECAYS 1u
 #define RECURRENT_GATE_FIRST RECURRENT_CH
@@ -167,6 +173,9 @@ void recurrent_gate_input8(recurrent_inputs in_, uint64_t row, uint64_t column, 
 void recurrent_row_gates(recurrent_inputs in_, uint64_t row, uint head, uint channel, out float beta,
     out float decay);
 float recurrent_gate_input(recurrent_inputs in_, uint64_t row, uint64_t column);
+#if RECURRENT_WRITES
+float recurrent_value_scale(recurrent_inputs in_, uint64_t row, uint head);
+#endif
 
 void recurrent_gate_input8(recurrent_inputs in_, uint64_t row, uint64_t column, out vec4 even, out vec4 odd) {
     [[unroll]] for (uint j = 0u; j < 4u; ++j) {
@@ -381,6 +390,14 @@ void recurrent_advance_rows(recurrent_inputs in_, recurrent_slot slot, int begin
                         sum = seismic_fma_rn(weights[tap], inputs[r + tap], sum);
                 seismic_shared_f32[r * prepared_width + index] = seismic_div_rn(sum, 1.0 + exp(-sum));
             }
+#if RECURRENT_WRITES
+            // The v channels take the rule's factor of their row, out of the
+            // unrolled convolution.
+            if (index >= 2u * W)
+                for (int r = 0; r < count; ++r)
+                    seismic_shared_f32[uint(r) * prepared_width + index] *=
+                        recurrent_value_scale(in_, uint64_t(first + r), head);
+#endif
         }
         for (uint item = thread; item < uint(count) * RECURRENT_DECAYS; item += gl_WorkGroupSize.x) {
             const uint r = item / RECURRENT_DECAYS, channel = item % RECURRENT_DECAYS;

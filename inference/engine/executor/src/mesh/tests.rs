@@ -670,7 +670,7 @@ fn synthetic_gated_delta_definition(
         },
         function: GateFunction::Silu,
     };
-    let delta = GatedDelta {
+    let delta = GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
         convolution_width: 4,
         key_heads: nk,
         value_heads: nv,

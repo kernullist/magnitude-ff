@@ -76,12 +76,67 @@ pub enum HyperConnectionMixing {
     /// normalizations, `C` its `post` values. `epsilon` is added to `pre`,
     /// to `comb`'s softmax and to every normalization's denominator;
     /// `norm_epsilon` is the projection's RMS statistic's.
+    ///
+    /// Under [`SinkhornForm::HelmertChart`] `comb` is the chart's instead
+    /// (that form's own `pre`, `post` and `comb`; [`SinkhornSite`]), and
+    /// `iterations` is 0 and `epsilon` is not read.
     Sinkhorn {
         iterations: u64,
         epsilon: f64,
         norm_epsilon: f64,
         input: SinkhornInput,
+        #[serde(default)]
+        form: SinkhornForm,
     },
+}
+
+/// How a Sinkhorn-family site forms its coefficients from its projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SinkhornForm {
+    /// Row softmaxes normalized by Sinkhorn sweeps (DeepSeek V4.1,
+    /// GLM-5.3-Flash): `(2 + S)·S` mixes, scales `[3]`.
+    #[default]
+    Softmax,
+    /// A doubly stochastic chart around the uniform-diagonal base
+    /// (Raon-1): `2S + (S − 1)²` mixes, scales `[4]`. With `H` the
+    /// `S×(S − 1)` Helmert basis (column `j`: `1/√((j+1)(j+2))` on rows
+    /// `0..=j`, `−(j+1)/√((j+1)(j+2))` on row `j + 1`), `Z[a][b] = z[a +
+    /// b·(S − 1)]` the comb mixes, `C = I/2 + 1/(2S)` and `γ =
+    /// sigmoid(scale[3])`:
+    ///
+    /// ```text
+    /// pre  = sigmoid(m[0:S]·scale[0] + base[0:S])          (no epsilon)
+    /// post = 2·sigmoid(m[S:2S]·scale[1] + base[S:2S])
+    /// E    = H·(m[2S:]·scale[2] + base[2S:] as Z)·Hᵀ       ([S, S], row source)
+    /// ρ    = 1 + max(0, max_ij(−E[i][j] / C[i][j]))
+    /// comb = I + γ·(C + E/ρ − I)
+    /// ```
+    HelmertChart,
+}
+
+impl SinkhornForm {
+    /// The site projection's outputs over `streams` streams: pre, post and
+    /// the comb's coordinates.
+    pub fn mixes(self, streams: u64) -> Result<u64, DefinitionError> {
+        let comb = match self {
+            Self::Softmax => checked_product(&[streams, streams])?,
+            Self::HelmertChart => {
+                let free = streams.checked_sub(1).ok_or_else(|| DefinitionError::new("a chart needs a stream"))?;
+                checked_product(&[free, free])?
+            }
+        };
+        checked_product(&[2, streams])?
+            .checked_add(comb)
+            .ok_or_else(|| DefinitionError::new("hyper-connection mixes overflow"))
+    }
+
+    /// The site's scale entries.
+    pub fn scales(self) -> u64 {
+        match self {
+            Self::Softmax => 3,
+            Self::HelmertChart => 4,
+        }
+    }
 }
 
 /// Whose `pre` a Sinkhorn site mixes its sublayer's input with.
@@ -253,13 +308,16 @@ pub struct LowRankGatedSite {
 /// The sublayer input is `Σ_s pre[s]·X[s]` with the `pre` the mixing's
 /// [`SinkhornInput`] names, normalized by its input's norm; the
 /// sublayer's [`OutputForm::Scatter`] writes `post[d]·y + Σ_s comb[s, d]·X[s]`.
+/// That is the [`SinkhornForm::Softmax`] site; a
+/// [`SinkhornForm::HelmertChart`] one forms its coefficients as that form
+/// states, from its own counts of mixes and scales.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SinkhornSite {
-    /// `[(2+S)·S, S·H]` F32.
+    /// `[mixes, S·H]` F32 ([`SinkhornForm::mixes`]).
     pub function: WeightDescriptor,
-    /// `[(2+S)·S]` F32.
+    /// `[mixes]` F32.
     pub base: WeightDescriptor,
-    /// `[3]` F32.
+    /// `[scales]` F32 ([`SinkhornForm::scales`]).
     pub scale: WeightDescriptor,
 }
 
@@ -669,11 +727,28 @@ pub enum QueryKeys {
     /// output's block `h` (multi-head latent attention, absorbed).
     ///
     /// The rows are the layer's own projected key rows, stored as their
-    /// values ([`ValueSource::StoredKey`]), one key head, with neither a
-    /// rotary nor a query norm. A rotary part (partial-RoPE latent
+    /// values ([`ValueSource::StoredKey`]), with neither a rotary nor a
+    /// query norm. Each key head's latent serves its group of query heads;
+    /// a family replicating one latent over several key heads (its key
+    /// projection repeated, `ImportTransform::RepeatRows`) attends in
+    /// narrower groups at that many times the history. A rotary part (partial-RoPE latent
     /// attention) would follow the latent in each row and keep its own
     /// query columns after each head's `q'_h`.
-    Absorbed { weight: WeightDescriptor, width: u64 },
+    ///
+    /// A `tail` is the trailing columns of each history row the key norm
+    /// leaves as they are: it normalizes the leading `W − tail` (its weight
+    /// `[W − tail]`). Raon-1's partial-NoPE latent attention reads its
+    /// latent and an unrotated key tail so, its rows padded with zero
+    /// columns to a width the attention entries take; the family folds the
+    /// query's own tail columns into `weight` (an identity block,
+    /// `ImportTransform::AbsorbedTail`) and zeroes the tail's value columns
+    /// in its grouped output (`ImportTransform::PadMatrix`).
+    Absorbed {
+        weight: WeightDescriptor,
+        width: u64,
+        #[serde(default)]
+        tail: u64,
+    },
 }
 
 /// The columns of each of a grouped low-rank output's `groups` runs over
@@ -698,12 +773,26 @@ pub enum OutputProjection {
     /// `a[g·rank .. (g+1)·rank]` of `a` `[groups·rank, heads·W / groups]`
     /// (block-diagonal), and the `groups·rank` row through `b`
     /// `[hidden, groups·rank]`.
+    ///
+    /// With a `gate`, the `groups·rank` row is multiplied by its function of
+    /// `gate.weight·x` before `b`.
     GroupedLowRank {
         groups: u64,
         rank: u64,
         a: WeightDescriptor,
         b: WeightDescriptor,
+        #[serde(default)]
+        gate: Option<GroupedOutputGate>,
     },
+}
+
+/// The gate of a grouped output's low-rank row (Raon-1's `attn_gate`):
+/// `function(weight·x)`, `weight` `[groups·rank, hidden]`, `x` the
+/// operator's normed input.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupedOutputGate {
+    pub weight: WeightDescriptor,
+    pub function: GateFunction,
 }
 
 /// A rotation of each query head's attended row, before the gate and the
@@ -1247,8 +1336,12 @@ pub struct GatedDelta {
     pub query_key_value: WeightDescriptor,
     /// `[channels, convolution_width]`.
     pub convolution: WeightDescriptor,
-    /// `[value_heads, hidden]`.
+    /// `[value_heads, hidden]`, or `[2·value_heads, hidden]` under
+    /// [`BetaForm::WriteGate`].
     pub beta: WeightDescriptor,
+    /// How `beta`'s rows gate the rule's write.
+    #[serde(default)]
+    pub beta_form: BetaForm,
     pub decay: RecurrentDecay,
     /// The epsilon of the q and k L2 norms.
     pub key_norm_epsilon: f64,
@@ -1258,6 +1351,29 @@ pub struct GatedDelta {
     pub output_gate: RecurrentGate,
     /// `[hidden, value_heads·W]`.
     pub output: WeightDescriptor,
+}
+
+/// How a gated delta rule's `beta` rows gate its erase and its write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BetaForm {
+    /// One row per value head: `β = sigmoid(beta·x)` erases and writes.
+    #[default]
+    Plain,
+    /// The erase rows `b`, then as many write-shift rows `δ` (Raon delta
+    /// attention): the rule erases by `β = sigmoid(b·x)` and writes by
+    /// `sigmoid((b + δ)·x)`, which is the plain rule over each head's value
+    /// scaled by `sigmoid((b + δ)·x) / sigmoid(b·x)`.
+    WriteGate,
+}
+
+impl BetaForm {
+    /// `beta`'s rows per value head.
+    pub fn rows_per_head(self) -> u64 {
+        match self {
+            Self::Plain => 1,
+            Self::WriteGate => 2,
+        }
+    }
 }
 
 impl GatedDelta {
@@ -1956,11 +2072,16 @@ impl Decoder {
                         iterations,
                         epsilon,
                         norm_epsilon,
+                        form,
                         ..
                     } => {
-                        iterations == 0
-                            || positive_epsilon(epsilon).is_err()
-                            || positive_epsilon(norm_epsilon).is_err()
+                        positive_epsilon(norm_epsilon).is_err()
+                            || match form {
+                                SinkhornForm::Softmax => {
+                                    iterations == 0 || positive_epsilon(epsilon).is_err()
+                                }
+                                SinkhornForm::HelmertChart => iterations != 0,
+                            }
                     }
                 };
                 if form.streams < 2 || invalid {
@@ -2693,14 +2814,14 @@ fn validate_hyper_connection(
                 .map_or(Ok(()), |inject| expect_shape(inject, &[streams, wide], role))
         }
         HyperConnectionWeights::Sinkhorn(site) => {
-            if !matches!(form.mixing, HyperConnectionMixing::Sinkhorn { .. }) {
+            let HyperConnectionMixing::Sinkhorn { form: coefficients, .. } = form.mixing else {
                 return Err(disagreement(role));
-            }
+            };
             // pre, post and comb.
-            let mixes = checked_product(&[streams + 2, streams])?;
+            let mixes = coefficients.mixes(streams)?;
             expect_shape(&site.function, &[mixes, wide], role)?;
             expect_shape(&site.base, &[mixes], role)?;
-            expect_shape(&site.scale, &[3], role)
+            expect_shape(&site.scale, &[coefficients.scales()], role)
         }
     }
 }
@@ -2836,12 +2957,14 @@ fn validate_attention(attention: &Attention, context: &Context) -> Result<(), De
         QueryKeys::Absorbed {
             weight,
             width: query_width,
+            tail,
         } => {
             validate_absorbed(attention)?;
-            if *query_width == 0 {
+            if *query_width == 0 || *tail >= width {
                 return Err(DefinitionError::new("invalid absorbed query width"));
             }
-            expect_shape(weight, &[head_rows, *query_width], "absorbed query keys")?;
+            let key_rows = checked_product(&[attention.heads, width])?;
+            expect_shape(weight, &[key_rows, *query_width], "absorbed query keys")?;
             checked_product(&[attention.heads, *query_width])?
         }
     };
@@ -3010,26 +3133,41 @@ fn validate_attention(attention: &Attention, context: &Context) -> Result<(), De
         OutputProjection::Full(output) => {
             expect_shape(output, &[hidden, head_rows], "attention output")
         }
-        OutputProjection::GroupedLowRank { groups, rank, a, b } => {
-            let columns = grouped_output_columns(head_rows, *groups)?;
+        OutputProjection::GroupedLowRank {
+            groups,
+            rank,
+            a,
+            b,
+            gate,
+        } => {
+            let columns = grouped_output_columns(value_rows(attention)?, *groups)?;
             if *rank == 0 {
                 return Err(DefinitionError::new("invalid grouped attention output"));
             }
             let low = checked_product(&[*groups, *rank])?;
             expect_shape(a, &[low, columns], "attention output a")?;
+            if let Some(gate) = gate {
+                if gate.function == GateFunction::Silu {
+                    return Err(DefinitionError::new("a grouped output gate is sigmoid or softplus"));
+                }
+                expect_shape(&gate.weight, &[low, hidden], "attention output gate")?;
+            }
             expect_shape(b, &[hidden, low], "attention output b")
         }
     }
 }
 
+/// The attended value columns of every head: `heads·W`.
+pub fn value_rows(attention: &Attention) -> Result<u64, DefinitionError> {
+    checked_product(&[attention.heads, attention.width])
+}
+
 /// The form absorbed query keys read ([`QueryKeys::Absorbed`]): the layer's
-/// own latent rows, stored as their own values, of one key head, without a
-/// rotary, a query norm or gate rows interleaved with the query's.
+/// own latent rows, stored as their own values, each key head's for its
+/// group of query heads, without a rotary, a query norm or gate rows
+/// interleaved with the query's.
 fn validate_absorbed(attention: &Attention) -> Result<(), DefinitionError> {
     let refused = |what: &str| Err(DefinitionError::new(format!("absorbed query keys {what}")));
-    if attention.kv_heads != 1 {
-        return refused("over more than one key head");
-    }
     if !matches!(attention.rotary, Rotary::None) {
         return refused("with a rotary");
     }
@@ -3078,12 +3216,12 @@ fn validate_projected(
     if let Some(conv) = &rows.value_conv {
         validate_causal_short_conv(conv, kv_rows, hidden, "attention value short convolution")?;
     }
-    validate_head_norm(
-        &rows.key_norm,
-        attention.kv_heads,
-        width,
-        "attention key norm",
-    )?;
+    // An absorbed tail is left out of the key norm.
+    let normed = match attention.query_keys {
+        QueryKeys::Absorbed { tail, .. } => width - tail,
+        QueryKeys::Direct => width,
+    };
+    validate_head_norm(&rows.key_norm, attention.kv_heads, normed, "attention key norm")?;
     if let ValueNorm::RmsUnweighted(norm) = rows.value_norm {
         positive_epsilon(norm.epsilon)?;
     }
@@ -3336,7 +3474,11 @@ fn validate_gated_delta(delta: &GatedDelta, hidden: u64) -> Result<(), Definitio
         &[channels, delta.convolution_width],
         "gated delta convolution",
     )?;
-    expect_shape(&delta.beta, &[heads, hidden], "gated delta beta")?;
+    expect_shape(
+        &delta.beta,
+        &[checked_product(&[heads, delta.beta_form.rows_per_head()])?, hidden],
+        "gated delta beta",
+    )?;
     match &delta.decay {
         RecurrentDecay::PerHead {
             alpha,

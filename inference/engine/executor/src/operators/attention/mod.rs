@@ -470,6 +470,16 @@ pub(crate) fn admit(attention: &Attention, input_epsilon: f64) -> Result<(), Pla
     {
         return Err(PlanError::Unsupported("SiLU attention gate"));
     }
+    // A grouped output's gate is `norm_gate_rows`' sigmoid, projected in the
+    // gate segment, which no separate gate shares.
+    if let OutputProjection::GroupedLowRank { gate: Some(gate), .. } = &attention.output {
+        if gate.function != GateFunction::Sigmoid {
+            return Err(PlanError::Unsupported("a grouped output gate other than sigmoid"));
+        }
+        if !matches!(attention.gate, AttentionGate::None) {
+            return Err(PlanError::Unsupported("a grouped output gate beside an attention gate"));
+        }
+    }
     if let Rotary::Table {
         pairs,
         divisors: Some(divisors),
@@ -655,7 +665,9 @@ fn geometry(hidden: u64, attention: &Attention) -> Result<AttentionShape, PlanEr
                     ValueSource::StoredKey => ValueSpec::StoredKey,
                 },
             },
-            matches!(rows.key_norm, HeadNorm::Rms(_)),
+            // An absorbed tail's latent is normed apart (`absorbed_query`).
+            matches!(rows.key_norm, HeadNorm::Rms(_))
+                && !matches!(attention.query_keys, QueryKeys::Absorbed { tail, .. } if tail > 0),
             matches!(rows.value_norm, ValueNorm::RmsUnweighted(_)),
         ),
         // A Shared layer projects no keys: its unread `N` is its `NQ`.
@@ -685,6 +697,9 @@ fn geometry(hidden: u64, attention: &Attention) -> Result<AttentionShape, PlanEr
             },
             width,
             picks: 0,
+            output_gate: grouped_output(attention)
+                .filter(|grouped| grouped.gated)
+                .map_or(0, |grouped| grouped.groups * grouped.rank),
         },
         key_rounding: crate::planning::rounding_args(key_rounding(attention)),
     })
@@ -779,6 +794,10 @@ pub(super) fn weights<'a>(attention: &'a Attention, push: &mut WeightPush<'_, 'a
     }
     if let AttentionGate::Separate { weight, .. } = &attention.gate {
         push(WeightKind::AttentionGate, weight);
+    }
+    // A grouped output's gate rows are the projection's gate segment.
+    if let OutputProjection::GroupedLowRank { gate: Some(gate), .. } = &attention.output {
+        push(WeightKind::AttentionGate, &gate.weight);
     }
     let own = match fresh_rows(attention) {
         FreshRows::Own(rows) => Some(rows),
@@ -919,7 +938,7 @@ pub(super) fn weights<'a>(attention: &'a Attention, push: &mut WeightPush<'_, 'a
 pub(crate) fn grouped_output(attention: &Attention) -> Option<GroupedOutputShape> {
     match &attention.output {
         OutputProjection::Full(_) => None,
-        OutputProjection::GroupedLowRank { groups, rank, .. } => Some(GroupedOutputShape {
+        OutputProjection::GroupedLowRank { groups, rank, gate, .. } => Some(GroupedOutputShape {
             groups: *groups,
             inputs: magnitude_family_contracts::grouped_output_columns(
                 attention.heads * attention.width,
@@ -927,6 +946,7 @@ pub(crate) fn grouped_output(attention: &Attention) -> Option<GroupedOutputShape
             )
             .unwrap_or_else(|error| unreachable!("validation splits a grouped output evenly: {error}")),
             rank: *rank,
+            gated: gate.is_some(),
         }),
     }
 }
@@ -937,10 +957,11 @@ pub(crate) fn grouped_output(attention: &Attention) -> Option<GroupedOutputShape
 pub(crate) fn absorbed_query(attention: &Attention) -> Option<AbsorbedQueryShape> {
     match &attention.query_keys {
         QueryKeys::Direct => None,
-        QueryKeys::Absorbed { width, .. } => Some(AbsorbedQueryShape {
+        QueryKeys::Absorbed { width, tail, .. } => Some(AbsorbedQueryShape {
             heads: attention.heads,
             width: *width,
             keys: attention.width,
+            normed: if *tail > 0 { attention.width - tail } else { 0 },
         }),
     }
 }
@@ -1237,6 +1258,7 @@ pub(super) fn binding(
                 Ok::<_, PlanError>(GroupedOutputBinding {
                     shape,
                     element: projection(WeightKind::AttentionOutputGrouped)?,
+                    gate: shape.gated.then(|| projection(WeightKind::AttentionGate)).transpose()?,
                 })
             })
             .transpose()?,
@@ -1449,7 +1471,7 @@ pub(crate) mod tests {
                         media_rows: MediaRowAttention::Causal,
                         sinks: magnitude_family_contracts::AttentionSinks::None,
                         output: if grouped {
-                            OutputProjection::GroupedLowRank {
+                            OutputProjection::GroupedLowRank { gate: None,
                                 groups: 2,
                                 rank: 32,
                                 a: tensor(name("attn_output_a"), vec![64, 128]),
@@ -1581,7 +1603,7 @@ pub(crate) mod tests {
                 };
                 assert_eq!(
                     binding.grouped.map(|grouped| grouped.shape),
-                    Some(crate::GroupedOutputShape {
+                    Some(crate::GroupedOutputShape { gated: false,
                         groups: 2,
                         inputs: 128,
                         rank: 32,
@@ -1659,7 +1681,7 @@ pub(crate) mod tests {
                         norm,
                         up: tensor(name("attn_q_b.heads"), vec![4 * 64, LOW_RANK]),
                     },
-                    query_keys: QueryKeys::Absorbed {
+                    query_keys: QueryKeys::Absorbed { tail: 0,
                         weight: merged(tensor(name("attn_k_b"), vec![4, 128, 64])),
                         width: 64,
                     },
@@ -1686,7 +1708,7 @@ pub(crate) mod tests {
                     log_scale: None,
                     media_rows: MediaRowAttention::Causal,
                     sinks: magnitude_family_contracts::AttentionSinks::None,
-                    output: OutputProjection::GroupedLowRank {
+                    output: OutputProjection::GroupedLowRank { gate: None,
                         groups: 4,
                         rank: 64,
                         a: merged(tensor(name("attn_v_b"), vec![4, 64, 128])),
@@ -1733,12 +1755,12 @@ pub(crate) mod tests {
                 };
                 assert_eq!(
                     binding.absorbed().map(|absorbed| absorbed.shape),
-                    Some(crate::AbsorbedQueryShape { heads: 4, width: 64, keys: 128 })
+                    Some(crate::AbsorbedQueryShape { normed: 0, heads: 4, width: 64, keys: 128 })
                 );
                 assert_eq!((binding.query_rows(), binding.query_segment_rows()), (4 * 64, LOW_RANK));
                 assert_eq!(
                     binding.grouped.map(|grouped| grouped.shape),
-                    Some(crate::GroupedOutputShape { groups: 4, inputs: 128, rank: 64 })
+                    Some(crate::GroupedOutputShape { gated: false, groups: 4, inputs: 128, rank: 64 })
                 );
                 assert_eq!((binding.shape.widths.width, binding.shape.stored_key()), (128, 1));
                 assert_eq!(

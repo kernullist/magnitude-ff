@@ -1500,7 +1500,7 @@ pub fn model_geometry_from_definition(
                     // Sharded Q/K (Grouped only) + V + output + beta.
                     let qk_params = if tiled { 0 } else { 2 * k_ch * hidden };
                     let mut layer_sharded_params =
-                        qk_params + v_ch * hidden + hidden * v_ch + delta.value_heads * hidden;
+                        qk_params + v_ch * hidden + hidden * v_ch + delta.value_heads * delta.beta_form.rows_per_head() * hidden;
                     // Actual gate projection shape: Full `[NV*W, H]` vs LowRank up `[NV*W, rank]`.
                     layer_sharded_params += match &delta.output_gate.projection {
                         magnitude_family_contracts::GateProjection::Full(_) => v_ch * hidden,

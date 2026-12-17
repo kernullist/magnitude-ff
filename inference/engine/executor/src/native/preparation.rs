@@ -68,7 +68,7 @@ use magnitude_kernels::{
     per_layer_inputs, place_logits_rows, post_norm_residual, repack_weight, repeat_rows,
     routed_down_norm_combine, routed_expert_norm,
     select_compact_rows, selection_notice, shortlist_token_rows, guess_chain, stored_rows, stream_collapse, stream_join, stream_mix_sinkhorn, tap_rows,
-    token_confidence, widen_rows,
+    norm_gate_rows, token_confidence, widen_rows,
 };
 use seismic::KernelRequest;
 use super::RangedKernels;
@@ -1841,6 +1841,18 @@ impl<'a> Preparation<'a> {
                 ))?
                 .map(Some),
         };
+        // An absorbed key's latent norm and a grouped output's gate, in A.
+        let norm_gate = if crate::operators::attention::graph::uses_norm_gate(binding) {
+            fixed!(
+                self.spec,
+                norm_gate_rows,
+                format!("A={}", activation.name()),
+                norm_gate_rows::Elements { A: activation }
+            )
+            .map(Some)
+        } else {
+            Some(None)
+        };
         let output = match binding.tail {
             SublayerTail::Residual => self
                 .projection(AttentionOutputTuning {
@@ -1871,7 +1883,7 @@ impl<'a> Preparation<'a> {
                 )?
                 .map(SublayerOutput::GatedPostNorm),
         };
-        Ok(match (project, history, output, grouped, absorbed, selection, low_rank_query, picked) {
+        Ok(match (project, history, output, grouped, absorbed, selection, low_rank_query, (picked, norm_gate)) {
             (
                 Some(project),
                 Some(history),
@@ -1880,7 +1892,7 @@ impl<'a> Preparation<'a> {
                 Some(absorbed),
                 Some(selection),
                 Some(low_rank_query),
-                Some(picked),
+                (Some(picked), Some(norm_gate)),
             ) => {
                 Some(AttentionKernels {
                     codec: binding.history,
@@ -1889,6 +1901,7 @@ impl<'a> Preparation<'a> {
                     output,
                     grouped,
                     absorbed,
+                    norm_gate,
                     selection,
                     low_rank_query,
                     picked,
@@ -2313,8 +2326,8 @@ impl<'a> Preparation<'a> {
         };
         let form = match b.form {
             RecurrentForm::PerHead => self.gated_delta(b, &shape, state())?,
-            RecurrentForm::PerChannel { gate_up, alpha_up, gate_rank, alpha_rank, .. } => {
-                self.kimi_delta(b, [gate_up, alpha_up], [gate_rank, alpha_rank], &shape, state())?
+            RecurrentForm::PerChannel { gate_up, alpha_up, gate_rank, alpha_rank, beta_width, .. } => {
+                self.kimi_delta(b, (gate_up, alpha_up), [gate_rank, alpha_rank], beta_width, &shape, state())?
             }
         };
         let output = self.projection(RecurrentOutputTuning {
@@ -2379,16 +2392,18 @@ impl<'a> Preparation<'a> {
     }
 
     /// A Kimi Delta Attention layer's projection, up projections (publishing
-    /// its gate and decay inputs in A) and state entries.
+    /// its gate and decay inputs in A; a full gate has none) and state
+    /// entries.
     fn kimi_delta(
         &mut self,
         b: RecurrentBinding,
-        [gate_up, alpha_up]: [Element; 2],
+        (gate_up, alpha_up): (Option<Element>, Element),
         ranks: [u64; 2],
+        beta_width: u64,
         shape: &RecurrentShape,
         state: RecurrentState,
     ) -> Result<Option<RecurrentFormKernels>, CatalogFailure> {
-        let state = KimiState(state);
+        let state = KimiState(state, beta_width);
         let step = self
             .spec
             .tuned(&mut self.tuning, &KimiStepTuning(state.clone()))?;
@@ -2401,6 +2416,7 @@ impl<'a> Preparation<'a> {
             beta: b.beta,
             activation: b.activation,
             ranks,
+            beta_width,
             shape: shape.clone(),
             epsilon: self.epsilon,
         })?;
@@ -2414,7 +2430,12 @@ impl<'a> Preparation<'a> {
                 shape.scopes.clone(),
             ))
         };
-        let gate_up = up(gate_up, WeightKind::RecurrentGateUp)?;
+        // A full gate's z is its projection segment: no up projection, which
+        // is never unprepared.
+        let gate_up = match gate_up {
+            Some(weight) => up(weight, WeightKind::RecurrentGateUp)?.map(Some),
+            None => Some(None),
+        };
         let alpha_up = up(alpha_up, WeightKind::RecurrentAlphaUp)?;
         Ok(match (project, gate_up, alpha_up, step, chunk) {
             (Some(project), Some(gate_up), Some(alpha_up), Some(step), Some(chunk)) => {
@@ -2642,13 +2663,13 @@ impl<'a> Preparation<'a> {
                 continue;
             }
             let SinkhornBinding { hidden, streams, exit, .. } = binding;
-            let carried = binding.carried();
+            let (carried, chart, comb) = (binding.carried(), binding.chart(), binding.comb());
             let join_width = streams + streams * streams;
-            let label = format!("H={hidden} S={streams} P={carried}");
+            let label = format!("H={hidden} S={streams} P={carried} F={chart} C={comb}");
             let spec = &mut self.spec;
             let site = spec.at_defaults(
                 &label,
-                &[("H", hidden), ("S", streams), ("P", carried)],
+                &[("H", hidden), ("S", streams), ("P", carried), ("F", chart), ("C", comb)],
                 stream_mix_sinkhorn::native_entry(),
             )?;
             let collapse = spec.fixed(

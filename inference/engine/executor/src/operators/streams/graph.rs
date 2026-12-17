@@ -6,7 +6,7 @@
 
 use super::{
     BlockStreams, LowRankGeometry, MixDownBinding, MixUpBinding, ResidualCarry, SinkhornExit,
-    SinkhornTopology, Sites, StreamsGeometry, StreamsMixing, carried,
+    SinkhornTopology, Sites, StreamsGeometry, StreamsMixing, carried, chart, comb,
 };
 use crate::native::{MixingKernels, StreamsKernels};
 use crate::programs::graph::{GraphError, draft::GraphDraft};
@@ -384,7 +384,7 @@ where
     let geometry = geometry.dims();
     let rows = rows.into();
     let (h, s) = (&geometry.hidden, Dim::from(geometry.streams));
-    let StreamsMixing::Sinkhorn { input, numerics: iterations } = &geometry.mixing else {
+    let StreamsMixing::Sinkhorn { input, form, numerics: iterations } = &geometry.mixing else {
         return Err("a Sinkhorn site over low-rank streams".into());
     };
     let (input, iterations) = (*input, iterations.word::<u32>().ok_or("Sinkhorn iterations exceed u32")?);
@@ -403,7 +403,14 @@ where
     );
     let site = graph.enqueue(
         entry,
-        &[("M", &rows), ("H", h), ("S", &s), ("P", &Dim::from(carried(input)))],
+        &[
+            ("M", &rows),
+            ("H", h),
+            ("S", &s),
+            ("P", &Dim::from(carried(input))),
+            ("F", &Dim::from(chart(*form))),
+            ("C", &Dim::from(comb(*form, geometry.streams))),
+        ],
         stream_mix_sinkhorn::WorkflowArgs {
             hidden: (&streams).into(),
             previous: (&previous).into(),

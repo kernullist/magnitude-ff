@@ -21,12 +21,13 @@ mod images;
 mod inputs;
 mod vision;
 pub use decoder::{
-    ActivationFunction, Attention, AttentionGate, AttentionSinks, Block, BlockAttentionInput,
+    ActivationFunction, Attention, AttentionGate, AttentionSinks, BetaForm, Block, BlockAttentionInput,
     BlockAttentionNorm, BlockAttentionQueries, BlockElement, BlockRounding, BlockScale,
     BlockTransition, Branch, BranchOutput, Candidates, CausalShortConv, CrossPassInput,
     CrossPassMessage, DecayGate, Decoder, DeferredForm, DenseFfn, DynamicConvTap, EmbeddingScale,
     EntryForm, EntryNorm, ExitForm, ExitNorm, ExitSite, ExpertSelection, FeedForwardUp,
-    GateFunction, GateGranularity, GateProjection, GatedDelta, GluCap, GluLimit, HeadNorm,
+    GateFunction, GateGranularity, GateProjection, GatedDelta, GluCap, GluLimit, GroupedOutputGate,
+    HeadNorm,
     HeadWeights, HistoryDomain, HistoryReads, HistoryRows, HistorySource, HyperConnectionExit,
     HyperConnectionInput, HyperConnectionMixing, HyperConnectionWeights, HyperConnections,
     Indexer, IndexerInput, IndexerKeys, IndexerQuery, InputNorm, LatentExperts, LayerNorm,
@@ -37,9 +38,9 @@ pub use decoder::{
     ResidualForm, RmsNorm, Rotary, RotaryDivisors, RotaryLayout, RotaryPair, RotaryPairing,
     RotaryPlacement, RouteNormalization, RoutedFfn, RoutedInputBasis, Router, RouterInput,
     RowProducer, RowRounding,
-    ScoreFunction, Selection, SharedExpert, SharedExpertGate, ShortConv, SinkhornInput,
-    SinkhornSite, StateSpace, Sublayer, SublayerIndex, TokenDomain, UnweightedRms, ValueNorm,
-    ValueSource, grouped_output_columns,
+    ScoreFunction, Selection, SharedExpert, SharedExpertGate, ShortConv, SinkhornForm,
+    SinkhornInput, SinkhornSite, StateSpace, Sublayer, SublayerIndex, TokenDomain, UnweightedRms, ValueNorm,
+    ValueSource, grouped_output_columns, value_rows,
 };
 pub use draft::{
     Affine, AffinePart, BlockAttention, BlockConvolutions, BlockLayout, CORRECTOR_FEATURES,
@@ -339,6 +340,64 @@ impl WeightDescriptor {
                             .ok_or_else(|| refused("the rows overflow"))?;
                     }
                 }
+                ImportTransform::PadMatrix { rows, columns } => {
+                    let [stored_rows, stored_columns] = shape[..] else {
+                        return Err(DefinitionError::new(format!(
+                            "{:?} {shape:?} is no matrix to pad",
+                            self.name
+                        )));
+                    };
+                    shape = vec![
+                        stored_rows.checked_add(*rows).ok_or_else(|| {
+                            DefinitionError::new(format!("{:?}: padded rows overflow", self.name))
+                        })?,
+                        stored_columns.checked_add(*columns).ok_or_else(|| {
+                            DefinitionError::new(format!("{:?}: padded columns overflow", self.name))
+                        })?,
+                    ];
+                }
+                ImportTransform::RepeatRows { times } => {
+                    let [stored_rows, columns] = shape[..] else {
+                        return Err(DefinitionError::new(format!(
+                            "{:?} {shape:?} is no matrix to repeat",
+                            self.name
+                        )));
+                    };
+                    if *times == 0 {
+                        return Err(DefinitionError::new(format!(
+                            "{:?}: rows repeated no times",
+                            self.name
+                        )));
+                    }
+                    shape = vec![
+                        stored_rows.checked_mul(*times).ok_or_else(|| {
+                            DefinitionError::new(format!("{:?}: repeated rows overflow", self.name))
+                        })?,
+                        columns,
+                    ];
+                }
+                ImportTransform::AbsorbedTail { latent, tail, keys } => {
+                    let refused = || {
+                        DefinitionError::new(format!(
+                            "{:?} {shape:?} is no matrix of [{latent}, width] blocks that fit \
+                             {keys} rows with a {tail}-column tail, as its last transform",
+                            self.name
+                        ))
+                    };
+                    let [rows, width] = shape[..] else {
+                        return Err(refused());
+                    };
+                    let fits = latent.checked_add(*tail).is_some_and(|row| row <= *keys);
+                    if *latent == 0 || *tail == 0 || !fits || !rows.is_multiple_of(*latent)
+                        || index + 1 != self.transforms.len()
+                    {
+                        return Err(refused());
+                    }
+                    shape = vec![
+                        checked_product(&[rows / latent, *keys])?,
+                        width.checked_add(*tail).ok_or_else(refused)?,
+                    ];
+                }
                 ImportTransform::Progressive { plane, depth } => {
                     let whole = || {
                         DefinitionError::new(format!(
@@ -499,6 +558,27 @@ pub enum ImportTransform {
     /// F32, so the spherical branch gate is folded into the post-norm weight
     /// once at import time.
     MultiplyBySigmoid { tensor: String },
+    /// Append `rows` zero rows and `columns` zero columns to the matrix
+    /// (after any merge of its leading axes): a weight padded to a wider
+    /// kernel geometry, its padding read as zero. A block encoding pads by
+    /// whole blocks of zero bytes, which every GGUF block decodes to zero,
+    /// so `columns` are whole blocks; a weight under a grid of block scales
+    /// takes none.
+    PadMatrix { rows: u64, columns: u64 },
+    /// The matrix (after any merge of its leading axes) stacked `times`
+    /// times: `[rows, columns]` read as `[times·rows, columns]`, copy `i`
+    /// rows `[i·rows, (i + 1)·rows)`. One projection read as several
+    /// identical heads (Raon-1's latent replicated over key heads). A
+    /// weight under a grid of block scales takes none.
+    RepeatRows { times: u64 },
+    /// Each `[latent, width]` row block of the matrix (an absorbed query's
+    /// `W_UK_hᵀ`, one block a head) read as a `[keys, width + tail]` block:
+    /// its rows with `tail` zero columns after them, then `tail` rows of the
+    /// identity over those columns, then zero rows up to `keys`. A projected
+    /// query head's trailing `tail` columns pass through it as they are, the
+    /// query of a key row's unrotated tail (Raon-1's absorbed latent
+    /// attention). Dense and Q8_0 storage only, as the last transform.
+    AbsorbedTail { latent: u64, tail: u64, keys: u64 },
 }
 
 impl ImportTransform {
@@ -772,6 +852,9 @@ impl std::hash::Hash for ImportTransform {
             }
             Self::Shortlist | Self::DraftQ4_0 | Self::DraftQ8_0 | Self::SphericalResidualSkip => {}
             Self::MultiplyBySigmoid { tensor } => tensor.hash(state),
+            Self::PadMatrix { rows, columns } => (rows, columns).hash(state),
+            Self::RepeatRows { times } => times.hash(state),
+            Self::AbsorbedTail { latent, tail, keys } => (latent, tail, keys).hash(state),
         }
     }
 }
@@ -1695,7 +1778,7 @@ mod tests {
         };
         *output = OutputRotary::Inverse;
         attention.sinks = AttentionSinks::Static(weight("a.sinks", &[2]));
-        attention.output = OutputProjection::GroupedLowRank {
+        attention.output = OutputProjection::GroupedLowRank { gate: None,
             groups: 2,
             rank: 3,
             a: weight("a.o_a", &[6, 2]),
@@ -1785,7 +1868,7 @@ mod tests {
                 norm: rms("a.q_a_norm", 1536),
                 up: weight("a.q_b", &[HEADS * HEAD, 1536]),
             },
-            query_keys: QueryKeys::Absorbed {
+            query_keys: QueryKeys::Absorbed { tail: 0,
                 weight: weight("a.k_b", &[HEADS * LATENT, HEAD]),
                 width: HEAD,
             },
@@ -1809,7 +1892,7 @@ mod tests {
             scale: (HEAD as f64).powf(-0.5),
             media_rows: MediaRowAttention::Causal,
             sinks: AttentionSinks::None,
-            output: OutputProjection::GroupedLowRank {
+            output: OutputProjection::GroupedLowRank { gate: None,
                 groups: HEADS,
                 rank: HEAD,
                 a: weight("a.v_b", &[HEADS * HEAD, LATENT]),
@@ -1851,7 +1934,7 @@ mod tests {
         );
         invalid(
             &|attention| {
-                attention.query_keys = QueryKeys::Absorbed {
+                attention.query_keys = QueryKeys::Absorbed { tail: 0,
                     weight: weight("a.k_b", &[HEADS * LATENT, 0]),
                     width: 0,
                 };
@@ -1885,13 +1968,12 @@ mod tests {
             },
             "absorbed query keys with a query norm",
         );
-        invalid(
-            &|attention| {
-                attention.kv_heads = 2;
-                rows(attention).key = weight("a.kv_a", &[2 * LATENT, HIDDEN]);
-            },
-            "absorbed query keys over more than one key head",
-        );
+        // Each key head's latent serves its own group of query heads.
+        let mut grouped = model.clone();
+        let attention = attention_of(&mut grouped, 0);
+        attention.kv_heads = 2;
+        rows(attention).key = weight("a.kv_a", &[2 * LATENT, HIDDEN]);
+        grouped.validate().unwrap();
         invalid(
             &|attention| {
                 attention.gate = AttentionGate::Interleaved { function: GateFunction::Sigmoid };
@@ -2397,7 +2479,7 @@ mod tests {
         let mut model = definition(sublayers);
         model.decoder.residual = ResidualForm::HyperConnections(HyperConnections {
             streams: 2,
-            mixing: HyperConnectionMixing::Sinkhorn {
+            mixing: HyperConnectionMixing::Sinkhorn { form: crate::SinkhornForm::Softmax,
                 iterations: 20,
                 epsilon: 1e-6,
                 norm_epsilon: 1e-20,

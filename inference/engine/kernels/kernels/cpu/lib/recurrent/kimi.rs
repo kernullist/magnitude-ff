@@ -12,8 +12,12 @@ use seismic::cpu::{math, Dense, Tensor};
 pub struct Kimi<'a, A: Dense> {
     /// `projection` holds the q | k | v rows [M, CH]; `time_bias` is [NV * W].
     pub recurrence: Recurrence<'a, A>,
-    /// beta's input, [M, NV].
+    /// beta's input, [M, BV]: the erase logits b, then under a write gate
+    /// (BV = 2 NV) its offsets e.
     pub beta: Tensor<'a, A, 2>,
+    /// Whether beta carries a write gate (BV = 2 NV), which scales each
+    /// value head's v by `sigmoid(b + e) / sigmoid(b)`.
+    pub write: bool,
     /// z rows, [M, NV * W].
     pub gate: Tensor<'a, A, 2>,
     /// Decay inputs, [M, NV * W].
@@ -30,6 +34,7 @@ macro_rules! kimi_rule {
         kimi::Kimi {
             recurrence: recurrent::recurrence!($cx),
             beta: $cx.arg_beta(),
+            write: $cx.dim_bv() > $cx.dim_nv(),
             gate: $cx.arg_gate(),
             decay: $cx.arg_decay(),
             lower: $cx.arg_decay_lower(),
@@ -64,6 +69,18 @@ impl<'a, A: Dense> Rule<'a> for Kimi<'a, A> {
             *factor = math::exp(self.lower / (1.0 + math::exp(rate * shifted)));
         }
         beta
+    }
+
+    /// `sigmoid(b + e) / sigmoid(b)` under a write gate (`write_ratio` in
+    /// recurrent.seismic), else 1.
+    #[inline(always)]
+    fn value_scale(&self, row: usize, head: usize) -> f32 {
+        if !self.write {
+            return 1.0;
+        }
+        let erase = self.beta.get([row, head]);
+        let write = erase + self.beta.get([row, self.recurrence.value_heads + head]);
+        math::exp(math::softplus(-erase) - math::softplus(-write))
     }
 
     #[inline(always)]

@@ -7,7 +7,9 @@
 use super::super::*;
 use super::*;
 use crate::operators::streams::{BlockStreams, MixDownBinding, MixUpBinding, SinkhornBinding, StreamsBinding};
-use magnitude_family_contracts::{NGramHash, Operator, SublayerIndex, WeightKind, WeightScope};
+use magnitude_family_contracts::{
+    NGramHash, Operator, SinkhornForm, SublayerIndex, WeightKind, WeightScope,
+};
 use magnitude_kernels::{
     ngram_add, ngram_gate, ngram_inject, ngram_rows, repeat_rows, stored_rows, stream_collapse, stream_join,
     stream_mix_down, stream_mix_sinkhorn, stream_mix_up,
@@ -555,7 +557,9 @@ fn qualify_stream_binding(
 /// uniform softmax rows `1/S + epsilon` under the binding's normalizations,
 /// each entry `c / (S c + epsilon)` of the uniform `c` before it. The
 /// collapse of ones streams by unit pre is `S` and their mean 1, and the
-/// join of ones streams and output with unit post and comb `S + 1`.
+/// join of ones streams and output with unit post and comb `S + 1`. A
+/// Helmert-chart site's pre is `sigmoid(0)` alone, and with no chart
+/// coordinates its comb is `I + sigmoid(1)·(C − I)`, `C = I/2 + 1/(2S)`.
 fn qualify_sinkhorn_binding(
     charges: &seismic::Charges,
     binding: SinkhornBinding,
@@ -566,35 +570,54 @@ fn qualify_sinkhorn_binding(
     let MixingKernels::Sinkhorn(sinkhorn) = &kernels.mixing else {
         unreachable!("preparation gives Sinkhorn streams their entries: {label}")
     };
-    let SinkhornBinding { hidden: h, streams: s, mixing, .. } = binding;
+    let SinkhornBinding { hidden: h, streams: s, mixing, form, .. } = binding;
     let ones = |extents: &[u64]| semantic_ones(charges, Element::f32(), extents, entry, &label);
     let zeros = |extents: &[u64]| semantic_zeros(charges, Element::f32(), extents, entry, &label);
     let streams = ones(&[1, s * h])?;
     let carried = binding.carried();
     let one_hot = (0..carried * s).map(|at| if at == 0 { 1.0 } else { 0.0 }).collect::<Vec<_>>();
+    let mixes = form
+        .mixes(s)
+        .map_err(|error| qualification_dynamic("stream_mix_sinkhorn", &label, error))?;
     let site = sinkhorn
         .site
         .call(charges, stream_mix_sinkhorn::Args {
             hidden: &view(&streams, &[1, s, h], entry, &label)?,
             previous: &semantic_f32(charges, &[1, carried * s], &one_hot, entry, &label)?,
-            function: &zeros(&[(2 + s) * s, s * h])?,
-            base: &zeros(&[(2 + s) * s])?,
-            scale: &ones(&[3])?,
+            function: &zeros(&[mixes, s * h])?,
+            base: &zeros(&[mixes])?,
+            scale: &ones(&[form.scales()])?,
             epsilon: mixing.epsilon,
             norm_epsilon: mixing.norm_epsilon,
             iterations: mixing.iterations,
         })
         .map_err(|error| qualification_dynamic("stream_mix_sinkhorn", &label, error))?;
-    let normalize = |comb: f32| comb / (s as f32 * comb + mixing.epsilon);
-    let mut comb = 1.0 / s as f32 + mixing.epsilon;
-    for sweep in 0..mixing.iterations {
-        if sweep > 0 {
-            comb = normalize(comb);
+    let (join, pre) = match form {
+        SinkhornForm::Softmax => {
+            let normalize = |comb: f32| comb / (s as f32 * comb + mixing.epsilon);
+            let mut comb = 1.0 / s as f32 + mixing.epsilon;
+            for sweep in 0..mixing.iterations {
+                if sweep > 0 {
+                    comb = normalize(comb);
+                }
+                comb = normalize(comb);
+            }
+            let join = (0..s + s * s).map(|at| if at < s { 1.0 } else { comb }).collect::<Vec<_>>();
+            (join, 0.5 + mixing.epsilon)
         }
-        comb = normalize(comb);
-    }
-    let join = (0..s + s * s).map(|at| if at < s { 1.0 } else { comb }).collect::<Vec<_>>();
-    let pre = 0.5 + mixing.epsilon;
+        SinkhornForm::HelmertChart => {
+            let gamma = 1.0 / (1.0 + (-1.0f32).exp());
+            let off = 0.5 / s as f32;
+            let join = (0..s + s * s)
+                .map(|at| match at {
+                    at if at < s => 1.0,
+                    at if (at - s) / s == (at - s) % s => 1.0 + gamma * (0.5 + off - 1.0),
+                    _ => gamma * off,
+                })
+                .collect::<Vec<_>>();
+            (join, 0.5)
+        }
+    };
     let input = if carried > 0 { 1.0 } else { s as f32 * pre };
     require_f32_near(&site.r0, &vec![input; h as usize], "stream_mix_sinkhorn", &label)?;
     require_f32_near(&site.r1, &vec![pre; (carried * s) as usize], "stream_mix_sinkhorn", &label)?;

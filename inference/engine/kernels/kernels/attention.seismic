@@ -97,6 +97,57 @@ fn attention_absorb[G, W](qt: &tensor[G, W] A, key: &tensor[W] f32,
             acc[head, column] = fma(p, value[column], acc[head, column] * carry)
         m[head] = next
 
+# A latent attention's row stage (Raon-1's absorbed attention): each row's
+# leading N columns RMS-normalized and weighted (N > 0: a key row whose
+# latent alone is normed, its trailing W - N columns kept as they are), then
+# every column gated by sigmoid(gate) (GN == W; GN == 0 ungated), published
+# in A.
+fn norm_gate_rows[M, W, N, GN](rows: &tensor[M, W] A, norm: &tensor[N] f32,
+    gate: &tensor[M, GN] A, epsilon: f32) -> tensor[M, W] A
+    where W >= 1 and N >= 0 and N <= W and GN >= 0 and (GN == 0 or GN == W):
+    let mut result = tensor[M, W] A
+    parallel for row in 0..M:
+        let mut scale = f32(1.0)
+        if N > 0:
+            let mut squares = f32(0.0)
+            for column in 0..N:
+                let v = f32(rows[row, column])
+                squares = fma(v, v, squares)
+            scale = rsqrt(squares / f32(N) + epsilon)
+        for column in 0..W:
+            let mut value = f32(rows[row, column])
+            if column < N:
+                value = value * scale * norm[column]
+            if GN == W:
+                value = value * (1.0 / (1.0 + exp(-f32(gate[row, column]))))
+            result[row, column] = value
+    return result
+
+# Metal, CUDA, Vulkan: one group of 256 threads per row, the squares reduced
+# across the group.
+native norm_gate_rows for metal from "metal/norm_gate_rows.metal":
+    launch norm_gate_rows:
+        threadgroups (M, 1, 1)
+        threads_per_threadgroup (256, 1, 1)
+
+native norm_gate_rows for cuda from "cuda/norm_gate_rows.cu":
+    launch norm_gate_rows:
+        threadgroups (M, 1, 1)
+        threads_per_threadgroup (256, 1, 1)
+
+native norm_gate_rows for vulkan from "vulkan/norm_gate_rows.comp":
+    launch norm_gate_rows:
+        threadgroups (M, 1, 1)
+        threads_per_threadgroup (256, 1, 1)
+        shared_bytes (128)
+
+# CPU: one work item per row.
+native norm_gate_rows for cpu from "cpu/norm_gate_rows.rs":
+    launch norm_gate_rows:
+        threadgroups (M, 1, 1)
+        threads_per_threadgroup (1, 1, 1)
+        shared_bytes (W * 8)
+
 # The output projection of the Q = KV * G gated attention heads plus the F32
 # residual. Both backends: the K1 projection library. When `unrounded != 0`,
 # the scaled projection stays in F32 (skipping `round_A`) so a sharded
@@ -1064,7 +1115,7 @@ native attention_prefill for cuda from "cuda/attention_prefill.cu":
     let Q_BYTES = WARPS * 16 * WIDTH * 2
     let STAGED_BYTES = STAGES * (32 - 16 * WIDE) * (PIECE + (1 - SHARED_KV) * WINDOW) * 2
     let ATTEND_REGION = (1 - QREG) * (Q_BYTES + STAGED_BYTES) + QREG * max(Q_BYTES, STAGED_BYTES) + SPLIT * COLUMNS * WARPS * 1024
-    where KR <= 1 and (KS == 0 or B == 0) and NQ <= 1 and RA <= 1 and RT <= 1 and RO <= 1 and (RO == 0 or (P > 0 and I == 0 and U == 0)) and VK <= 1 and SK <= 1 and (I == 0 or I == WIDTH) and (U == 0 or U == 1 or U == WIDTH) and (I == 0 or U == 0) and F <= 1 and N <= 1 and NV <= 1 and WIDTH % 32 == 0 and (WIDTH <= 256 or WIDTH % 256 == 0) and G <= WARPS * 16 and (QREG == 0 or WIDTH <= 256 or COLUMNS >= 2) and WINDOW % (16 * COLUMNS) == 0 and ATTEND_REGION + (65 + min(1, KS)) * 16 <= device.shared_bytes_per_group
+    where KR <= 1 and (KS == 0 or B == 0) and NQ <= 1 and RA <= 1 and RT <= 1 and RO <= 1 and (RO == 0 or (P > 0 and I == 0 and U == 0)) and VK <= 1 and SK <= 1 and (I == 0 or I == WIDTH) and (U == 0 or U == 1 or U == WIDTH) and (I == 0 or U == 0) and F <= 1 and N <= 1 and NV <= 1 and WIDTH % 32 == 0 and (WIDTH <= 256 or WIDTH % 256 == 0) and G <= WARPS * 16 and (QREG == 0 or WIDTH <= 256 or COLUMNS >= 2) and WINDOW % (16 * COLUMNS) == 0 and WIDTH % WINDOW == 0 and ATTEND_REGION + (65 + min(1, KS)) * 16 <= device.shared_bytes_per_group
     scratch queries bytes (M * KV * G * (2 * P + S) * 2)
     scratch keys bytes (M * KV * (2 * P + S) * 2)
     scratch values bytes (M * KV * (2 * P + S) * 2)

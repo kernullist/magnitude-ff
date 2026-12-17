@@ -8,7 +8,7 @@ pub(crate) mod graph;
 use super::{PlanError, WeightPush};
 use crate::{RecurrentBinding, RecurrentForm};
 use magnitude_family_contracts::{
-    DecayGate, GateFunction, GateProjection, GatedDelta, RecurrentDecay, WeightKind,
+    BetaForm, DecayGate, GateFunction, GateProjection, GatedDelta, RecurrentDecay, WeightKind,
 };
 use seismic::Element;
 
@@ -45,8 +45,9 @@ impl AdmittedGateFunction {
 
 /// An admitted gated delta-rule operator in one of the two forms the executor
 /// implements: per-head decay with a full gate projection (GDN,
-/// `gated_delta_*`) or per-channel decay with low-rank gate and decay
-/// projections (KDA, `kimi_delta_*`).
+/// `gated_delta_*`) or per-channel decay with a low-rank decay projection and
+/// a low-rank or full gate projection (KDA, `kimi_delta_*`; Raon Delta
+/// Attention's full gate and write gate, `BetaForm::WriteGate`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum AdmittedGatedDelta<'a> {
     PerHead {
@@ -57,7 +58,15 @@ pub(crate) enum AdmittedGatedDelta<'a> {
         operator: &'a GatedDelta,
         gate_function: AdmittedGateFunction,
         decay_lower: f32,
+        /// `attention_project`'s gate and key segments: the gate's down
+        /// projection rows (a full gate's NV * W) and the decay's.
         ranks: [u64; 2],
+        /// Whether the gate is a full projection, its segment z itself, with
+        /// no up projection.
+        full_gate: bool,
+        /// beta's rows (the `kimi_delta_*` entries' `BV`): NV, or 2 NV under
+        /// a write gate.
+        beta_width: u64,
     },
 }
 
@@ -82,6 +91,14 @@ impl<'a> AdmittedGatedDelta<'a> {
         match self {
             Self::PerHead { .. } => None,
             Self::PerChannel { decay_lower, .. } => Some(*decay_lower),
+        }
+    }
+
+    /// A per-channel layer's beta rows (`BV`): none for the per-head form.
+    pub(crate) fn beta_width(&self) -> Option<u64> {
+        match self {
+            Self::PerHead { .. } => None,
+            Self::PerChannel { beta_width, .. } => Some(*beta_width),
         }
     }
 
@@ -111,7 +128,11 @@ pub(crate) fn admit<'a>(
         ));
     }
     let gate_function = AdmittedGateFunction::admit(delta.output_gate.function)?;
+    let beta_width = delta.value_heads * delta.beta_form.rows_per_head();
     match (&delta.decay, &delta.output_gate.projection) {
+        (RecurrentDecay::PerHead { .. }, _) if delta.beta_form != BetaForm::Plain => Err(
+            PlanError::Unsupported("gated delta per-head decay with a write gate"),
+        ),
         (RecurrentDecay::PerHead { .. }, GateProjection::Full(_)) => {
             Ok(AdmittedGatedDelta::PerHead {
                 operator: delta,
@@ -124,18 +145,23 @@ pub(crate) fn admit<'a>(
                 gate: DecayGate::BoundedSigmoid { lower },
                 ..
             },
-            GateProjection::LowRank(gate),
-        ) => Ok(AdmittedGatedDelta::PerChannel {
-            operator: delta,
-            gate_function,
-            decay_lower: *lower as f32,
-            ranks: [gate.down.shape[0], projection.down.shape[0]],
-        }),
+            gate,
+        ) => {
+            let (gate_rank, full_gate) = match gate {
+                GateProjection::LowRank(gate) => (gate.down.shape[0], false),
+                GateProjection::Full(gate) => (gate.shape[0], true),
+            };
+            Ok(AdmittedGatedDelta::PerChannel {
+                operator: delta,
+                gate_function,
+                decay_lower: *lower as f32,
+                ranks: [gate_rank, projection.down.shape[0]],
+                full_gate,
+                beta_width,
+            })
+        }
         (RecurrentDecay::PerHead { .. }, GateProjection::LowRank(_)) => Err(
             PlanError::Unsupported("gated delta per-head decay with a low-rank gate"),
-        ),
-        (RecurrentDecay::PerChannel { .. }, GateProjection::Full(_)) => Err(
-            PlanError::Unsupported("gated delta per-channel decay with a full gate"),
         ),
     }
 }
@@ -185,7 +211,7 @@ pub(super) fn weights<'a>(delta: &'a GatedDelta, push: &mut WeightPush<'_, 'a>) 
 pub(super) fn shape_key(delta: AdmittedGatedDelta<'_>) -> String {
     let operator = delta.operator();
     format!(
-        "gated delta {} {} {} {} {:?} {:?} {} {:?}",
+        "gated delta {} {} {} {} {:?} {:?} {} {:?} {:?} {}",
         operator.convolution_width,
         operator.key_heads,
         operator.value_heads,
@@ -194,6 +220,8 @@ pub(super) fn shape_key(delta: AdmittedGatedDelta<'_>) -> String {
         operator.output_gate.function,
         operator.key_norm_epsilon,
         delta.decay_lower(),
+        operator.beta_form,
+        matches!(delta, AdmittedGatedDelta::PerChannel { full_gate: true, .. }),
     )
 }
 
@@ -214,13 +242,20 @@ pub(super) fn binding(
         AdmittedGatedDelta::PerChannel {
             decay_lower,
             ranks: [gate_rank, alpha_rank],
+            full_gate,
+            beta_width,
             ..
         } => RecurrentForm::PerChannel {
             decay_lower: decay_lower.to_bits(),
-            gate_up: scalable(WeightKind::RecurrentGateUp)?.element,
+            gate_up: if full_gate {
+                None
+            } else {
+                Some(scalable(WeightKind::RecurrentGateUp)?.element)
+            },
             alpha_up: scalable(WeightKind::RecurrentAlphaUp)?.element,
             gate_rank,
             alpha_rank,
+            beta_width,
         },
     };
     let projection = |kind| match form {

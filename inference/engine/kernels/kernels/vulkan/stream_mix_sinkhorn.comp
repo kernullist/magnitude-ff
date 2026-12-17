@@ -24,7 +24,10 @@
 #include "lib/core/streams.glsl"
 
 #define SINKHORN_STREAMS uint(SEISMIC_DIM_S)
-#define SINKHORN_MIXES ((2u + SINKHORN_STREAMS) * SINKHORN_STREAMS)
+// Whether comb forms in the Helmert chart (F = 1) rather than by Sinkhorn.
+#define SINKHORN_CHART (uint(SEISMIC_DIM_F) != 0u)
+#define SINKHORN_MIXES (2u * SINKHORN_STREAMS \
+    + (SINKHORN_CHART ? (SINKHORN_STREAMS - 1u) * (SINKHORN_STREAMS - 1u) : SINKHORN_STREAMS * SINKHORN_STREAMS))
 // Whether the input mixes by the previous site's pre (P = 1) or this site's.
 #define SINKHORN_CARRIED (uint(SEISMIC_DIM_P) != 0u)
 // A slice's reduced values: its squares, then every mix.
@@ -39,6 +42,43 @@
 
 float sinkhorn_sigmoid(float x) {
     return seismic_div_rn(1.0, 1.0 + precise_exp(-x));
+}
+
+// The Helmert basis' entry Q[i, j] of the S x (S - 1) chart.
+float sinkhorn_helmert(uint i, uint j) {
+    const float value = i <= j ? 1.0 : (i == j + 1u ? -float(j + 1u) : 0.0);
+    return seismic_div_rn(value, seismic_sqrt_rn(float((j + 1u) * (j + 2u))));
+}
+
+// comb element (source, target) in the Helmert chart (F = 1,
+// `streams.seismic`) from the finishing launch's reduced sums: I +
+// sigmoid(scale[3]) (C + Q Z Q^T / rho - I), every invocation forming the
+// whole E in the same order for rho, so the elements agree bit for bit
+// without a barrier (S <= 8).
+float sinkhorn_chart(uint source, uint target, float inverse, uint64_t base, uint64_t base_stride,
+        uint64_t scale, uint64_t scale_stride) {
+    const uint n = SINKHORN_STREAMS - 1u;
+    const float alpha = element_f32_at(scale + 2ul * scale_stride);
+    float z[49];
+    for (uint at = 0u; at < n * n; ++at)
+        z[at] = seismic_shared_f32[1u + 2u * SINKHORN_STREAMS + at] * inverse * alpha
+            + element_f32_at(base + uint64_t(2u * SINKHORN_STREAMS + at) * base_stride);
+    float own = 0.0, ratio = 0.0;
+    for (uint i = 0u; i < SINKHORN_STREAMS; ++i)
+        for (uint j = 0u; j < SINKHORN_STREAMS; ++j) {
+            float value = 0.0;
+            for (uint b = 0u; b < n; ++b)
+                for (uint a = 0u; a < n; ++a)
+                    value += sinkhorn_helmert(i, a) * z[a + b * n] * sinkhorn_helmert(j, b);
+            const float center = seismic_div_rn(0.5, float(SINKHORN_STREAMS)) + (i == j ? 0.5 : 0.0);
+            ratio = max(ratio, seismic_div_rn(-value, center));
+            if (i == source && j == target)
+                own = value;
+        }
+    const float identity = source == target ? 1.0 : 0.0;
+    const float center = seismic_div_rn(0.5, float(SINKHORN_STREAMS)) + 0.5 * identity;
+    return identity + sinkhorn_sigmoid(element_f32_at(scale + 3ul * scale_stride))
+        * (center + seismic_div_rn(own, 1.0 + ratio) - identity);
 }
 
 float sinkhorn_function(uint j, uint at) {
@@ -306,7 +346,25 @@ void stream_mix_sinkhorn_finish() {
     const Out joined = out_offset(SEISMIC_RESULT_2_OUT, row * SEISMIC_RESULT_2_STRIDE_0);
     const uint64_t own_stride = SEISMIC_RESULT_1_STRIDE_1;
     const uint64_t join_stride = SEISMIC_RESULT_2_STRIDE_1;
-#if SEISMIC_STATIC_S * SEISMIC_STATIC_S <= 32
+#if SEISMIC_STATIC_F != 0
+    if (thread < SINKHORN_STREAMS * SINKHORN_STREAMS)
+        out_put(joined, uint64_t(SINKHORN_STREAMS + thread) * join_stride,
+            sinkhorn_chart(thread / SINKHORN_STREAMS, thread % SINKHORN_STREAMS, inverse, base, base_stride,
+                scale, scale_stride));
+    if (thread < SINKHORN_STREAMS) {
+        const uint stream = thread;
+        const float pre = sinkhorn_sigmoid(seismic_shared_f32[1u + stream] * inverse * element_f32_at(scale)
+            + element_f32_at(base + uint64_t(stream) * base_stride));
+        if (SINKHORN_CARRIED)
+            out_put(own, uint64_t(stream) * own_stride, pre);
+        else
+            seismic_shared_f32[comb + stream] = pre;
+        out_put(joined, uint64_t(stream) * join_stride,
+            2.0 * sinkhorn_sigmoid(seismic_shared_f32[1u + SINKHORN_STREAMS + stream] * inverse
+                * element_f32_at(scale + scale_stride)
+                + element_f32_at(base + uint64_t(SINKHORN_STREAMS + stream) * base_stride)));
+    }
+#elif SEISMIC_STATIC_S * SEISMIC_STATIC_S <= 32
     bool running;
     if (seismic_steer(running, SEISMIC_SUBGROUP == 0u)) {
         const uint lane = SEISMIC_LANE;

@@ -1054,7 +1054,7 @@ fn device_dependent_contracts_build_assessment_graphs_without_device_dependent_e
             backend,
             Some(dev),
             &[],
-            &[("M", 16), ("H", 2048), ("S", 4), ("P", 4)],
+            &[("M", 16), ("H", 2048), ("S", 4), ("P", 4), ("F", 0)],
         )
         .unwrap_or_else(|e| panic!("stream_mix_sinkhorn default_params on {backend:?}: {e:?}"));
 
@@ -1578,7 +1578,7 @@ fn vulkan_w7800_radv_deepseek41_and_glm5_next_prefill_arena_fits_allocation_limi
                 &[HEADS * if absorbed { LATENT_HEAD } else { WIDTH }, hidden],
             )),
             query_keys: if absorbed {
-                QueryKeys::Absorbed {
+                QueryKeys::Absorbed { tail: 0,
                     weight: desc("k_b", &[HEADS * WIDTH, LATENT_HEAD]),
                     width: LATENT_HEAD,
                 }
@@ -1609,7 +1609,7 @@ fn vulkan_w7800_radv_deepseek41_and_glm5_next_prefill_arena_fits_allocation_limi
             media_rows: MediaRowAttention::Causal,
             sinks: AttentionSinks::None,
             output: if absorbed {
-                OutputProjection::GroupedLowRank {
+                OutputProjection::GroupedLowRank { gate: None,
                     groups: HEADS,
                     rank: LATENT_HEAD,
                     a: desc("v_b", &[HEADS * LATENT_HEAD, WIDTH]),

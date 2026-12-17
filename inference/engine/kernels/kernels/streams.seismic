@@ -106,12 +106,32 @@ fn stream_mix_up[M, H, S, LR](low: &tensor[M, LR] A, up_weight: &tensor[S * H, L
 # (`previous` and the published pre are empty). `iterations`, the model's
 # Sinkhorn iteration count, is a runtime argument, as epsilon is; zero
 # leaves comb at its softmax rows.
-fn stream_mix_sinkhorn[M, H, S, P](hidden: &tensor[M, S, H] f32, previous: &tensor[M, P * S] f32,
-    function: &tensor[(2 + S) * S, S * H] f32, base: &tensor[(2 + S) * S] f32, scale: &tensor[3] f32,
+#
+# F = 1 forms comb in the Helmert chart instead (`SinkhornForm::HelmertChart`,
+# Raon 1): the site projects 2S + (S - 1)^2 mixes and reads a fourth scale,
+#   pre  = sigmoid(m[0:S] scale[0] + base[0:S])                    (no epsilon)
+#   z    = m[2S:] scale[2] + base[2S:], Z[a, b] = z[a + b (S - 1)]
+#   E    = Q Z Q^T, Q the S x (S - 1) Helmert basis
+#          Q[i, j] = (i <= j ? 1 : i == j + 1 ? -(j + 1) : 0) / sqrt((j + 1)(j + 2))
+#   C    = I / 2 + 1 / (2S),  rho = 1 + max(0, max(-E / C))
+#   comb = I + sigmoid(scale[3]) (C + E / rho - I)                  (source major)
+# which is doubly stochastic by construction: epsilon and iterations are
+# not read.
+fn helmert(i: u32, j: u32) -> f32:
+    let mut value = f32(0.0)
+    if i <= j:
+        value = 1.0
+    if i == j + 1:
+        value = -f32(j + 1)
+    return value / sqrt(f32((j + 1) * (j + 2)))
+
+fn stream_mix_sinkhorn[M, H, S, P, F, C](hidden: &tensor[M, S, H] f32, previous: &tensor[M, P * S] f32,
+    function: &tensor[2 * S + C, S * H] f32, base: &tensor[2 * S + C] f32, scale: &tensor[3 + F] f32,
     epsilon: f32, norm_epsilon: f32, iterations: u32)
-    -> (tensor[M, H] f32, tensor[M, P * S] f32, tensor[M, S + S * S] f32) where S >= 1 and P >= 0 and P <= 1:
+    -> (tensor[M, H] f32, tensor[M, P * S] f32, tensor[M, S + S * S] f32)
+    where S >= 1 and P >= 0 and P <= 1 and ((F == 0 and C == S * S) or (F == 1 and S >= 2 and C == (S - 1) * (S - 1))):
     let mut flat = tensor[M, S * H] f32
-    let mut mixes = tensor[M, (2 + S) * S] f32
+    let mut mixes = tensor[M, 2 * S + C] f32
     let mut input = tensor[M, H] f32
     let mut pre = tensor[M, S] f32
     let mut carried = tensor[M, P * S] f32
@@ -128,35 +148,61 @@ fn stream_mix_sinkhorn[M, H, S, P](hidden: &tensor[M, S, H] f32, previous: &tens
             squares = squares + v * v
         let inverse = rsqrt(squares / f32(S * H) + norm_epsilon)
         for stream in 0..S:
-            pre[row, stream] = 1.0 / (1.0 + exp(-(mixes[row, stream] * inverse * scale[0] + base[stream]))) + epsilon
+            pre[row, stream] = 1.0 / (1.0 + exp(-(mixes[row, stream] * inverse * scale[0] + base[stream])))
+            if F == 0:
+                pre[row, stream] = pre[row, stream] + epsilon
             join[row, stream] = 2.0 / (1.0 + exp(-(mixes[row, S + stream] * inverse * scale[1] + base[S + stream])))
         let mut comb = tensor[S, S] f32
-        for source in 0..S:
-            let mut maximum = -inf
-            for target in 0..S:
-                let at = 2 * S + source * S + target
-                comb[source, target] = mixes[row, at] * inverse * scale[2] + base[at]
-                maximum = max(maximum, comb[source, target])
-            let mut total = f32(0.0)
-            for target in 0..S:
-                comb[source, target] = exp(comb[source, target] - maximum)
-                total = total + comb[source, target]
-            for target in 0..S:
-                comb[source, target] = comb[source, target] / total + epsilon
-        for sweep in 0..iterations:
-            if sweep > 0:
-                for source in 0..S:
+        if F == 1:
+            let gate = 1.0 / (1.0 + exp(-scale[3]))
+            let mut ratio = f32(0.0)
+            for source in 0..S:
+                for target in 0..S:
+                    let mut chart = f32(0.0)
+                    for coordinate in 0..C:
+                        let at = 2 * S + coordinate
+                        let z = mixes[row, at] * inverse * scale[2] + base[at]
+                        chart = chart + helmert(u32(source), u32(coordinate) % u32(S - 1)) * z * helmert(u32(target), u32(coordinate) / u32(S - 1))
+                    comb[source, target] = chart
+                    let mut center = 0.5 / f32(S)
+                    if source == target:
+                        center = center + 0.5
+                    ratio = max(ratio, -chart / center)
+            for source in 0..S:
+                for target in 0..S:
+                    let mut center = 0.5 / f32(S)
+                    let mut identity = f32(0.0)
+                    if source == target:
+                        center = center + 0.5
+                        identity = 1.0
+                    comb[source, target] = identity + gate * (center + comb[source, target] / (1.0 + ratio) - identity)
+        else:
+            for source in 0..S:
+                let mut maximum = -inf
+                for target in 0..S:
+                    let at = 2 * S + source * S + target
+                    comb[source, target] = mixes[row, at] * inverse * scale[2] + base[at]
+                    maximum = max(maximum, comb[source, target])
+                let mut total = f32(0.0)
+                for target in 0..S:
+                    comb[source, target] = exp(comb[source, target] - maximum)
+                    total = total + comb[source, target]
+                for target in 0..S:
+                    comb[source, target] = comb[source, target] / total + epsilon
+            for sweep in 0..iterations:
+                if sweep > 0:
+                    for source in 0..S:
+                        let mut sum = f32(0.0)
+                        for target in 0..S:
+                            sum = sum + comb[source, target]
+                        for target in 0..S:
+                            comb[source, target] = comb[source, target] / (sum + epsilon)
+                for target in 0..S:
                     let mut sum = f32(0.0)
-                    for target in 0..S:
+                    for source in 0..S:
                         sum = sum + comb[source, target]
-                    for target in 0..S:
+                    for source in 0..S:
                         comb[source, target] = comb[source, target] / (sum + epsilon)
-            for target in 0..S:
-                let mut sum = f32(0.0)
-                for source in 0..S:
-                    sum = sum + comb[source, target]
-                for source in 0..S:
-                    comb[source, target] = comb[source, target] / (sum + epsilon)
         for source in 0..S:
             for target in 0..S:
                 join[row, S + source * S + target] = comb[source, target]
@@ -388,10 +434,10 @@ const SINKHORN_TILE = 16
 # column once a tile. Vulkan declares its group memory: the slice sums, the
 # prefill tiles' staged columns, and the finishing launch's sums and comb.
 native stream_mix_sinkhorn for metal from "metal/stream_mix_sinkhorn.metal":
-    static (H, S, P)
+    static (H, S, P, F)
     params (arithmetic SPLIT in [16, 32, 64, 128] default least where SPLIT >= device.units or SPLIT == 128)
     where S <= 8
-    scratch partials bytes (M * SPLIT * (1 + (2 + S) * S) * 4)
+    scratch partials bytes (M * SPLIT * (1 + (2 * S + C)) * 4)
     launch stream_mix_sinkhorn_split when M <= VERIFY_ROWS:
         threadgroups (SPLIT, M, 1)
         threads_per_threadgroup (256, 1, 1)
@@ -403,10 +449,10 @@ native stream_mix_sinkhorn for metal from "metal/stream_mix_sinkhorn.metal":
         threads_per_threadgroup (256, 1, 1)
 
 native stream_mix_sinkhorn for cuda from "cuda/stream_mix_sinkhorn.cu":
-    static (H, S, P)
+    static (H, S, P, F)
     params (arithmetic SPLIT in [16, 32, 64, 128] default least where SPLIT >= device.units or SPLIT == 128)
     where S <= 8
-    scratch partials bytes (M * SPLIT * (1 + (2 + S) * S) * 4)
+    scratch partials bytes (M * SPLIT * (1 + (2 * S + C)) * 4)
     launch stream_mix_sinkhorn_split when M == 1:
         threadgroups (SPLIT, 1, 1)
         threads_per_threadgroup (256, 1, 1)
@@ -427,27 +473,27 @@ native stream_mix_sinkhorn for cuda from "cuda/stream_mix_sinkhorn.cu":
         threads_per_threadgroup (256, 1, 1)
 
 native stream_mix_sinkhorn for vulkan from "vulkan/stream_mix_sinkhorn.comp":
-    static (H, S, P)
+    static (H, S, P, F)
     params (arithmetic SPLIT in [16, 32, 64, 128] default least where SPLIT >= device.units or SPLIT == 128)
     where S <= 8
-    scratch partials bytes (M * SPLIT * (1 + (2 + S) * S) * 4)
+    scratch partials bytes (M * SPLIT * (1 + (2 * S + C)) * 4)
     launch stream_mix_sinkhorn_split when M <= VERIFY_ROWS:
         threadgroups (SPLIT, M, 1)
         threads_per_threadgroup (256, 1, 1)
-        shared_bytes ((1 + (2 + S) * S) * 8 * 4)
+        shared_bytes ((1 + (2 * S + (1 - F) * S * S + F * (S - 1) * (S - 1))) * 8 * 4)
     launch stream_mix_sinkhorn_tiles when M > VERIFY_ROWS:
         threadgroups (SPLIT, ceil_div(M, SINKHORN_TILE), 1)
         threads_per_threadgroup (256, 1, 1)
-        shared_bytes (((1 + (2 + S) * S) * 8 + (2 + S) * S * (6144 / ((2 + S) * S) / 32 * 32)) * 4)
+        shared_bytes (((1 + (2 * S + (1 - F) * S * S + F * (S - 1) * (S - 1))) * 8 + (2 * S + (1 - F) * S * S + F * (S - 1) * (S - 1)) * (6144 / ((2 * S + (1 - F) * S * S + F * (S - 1) * (S - 1))) / 32 * 32)) * 4)
     launch stream_mix_sinkhorn_finish:
         threadgroups (M, 1, 1)
         threads_per_threadgroup (256, 1, 1)
-        shared_bytes ((1 + (2 + S) * S + S * S) * 4)
+        shared_bytes ((1 + (2 * S + (1 - F) * S * S + F * (S - 1) * (S - 1)) + S * S) * 4)
 
 # CPU: one work item per row, which forms its coefficients in place (to 8
 # streams) and mixes its input row.
 native stream_mix_sinkhorn for cpu from "cpu/stream_mix_sinkhorn.rs":
-    static (S)
+    static (S, F)
     where S <= 8
     launch stream_mix_sinkhorn:
         threadgroups (M, 1, 1)

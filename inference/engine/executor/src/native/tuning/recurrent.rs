@@ -889,6 +889,8 @@ pub(crate) struct KimiProjectTuning {
     pub activation: Element,
     /// The gate's and decay's ranks (`RecurrentForm::PerChannel`).
     pub ranks: [u64; 2],
+    /// beta's rows (`RecurrentForm::PerChannel`'s `beta_width`).
+    pub beta_width: u64,
     pub shape: RecurrentShape,
     pub epsilon: f32,
 }
@@ -950,7 +952,7 @@ impl EntryTuning for KimiProjectTuning {
             (qkv?, gate?, alpha?, beta?);
         let [gate_rank, alpha_rank] = self.ranks;
         if (channels, gate_rows, alpha_rows, heads)
-            != (self.shape.channels(), gate_rank, alpha_rank, self.shape.value_heads)
+            != (self.shape.channels(), gate_rank, alpha_rank, self.beta_width)
         {
             return Err("the recurrent projection disagrees with the binding".into());
         }
@@ -989,7 +991,7 @@ impl EntryTuning for KimiProjectTuning {
                 (self.shape.channels(), self.qkv),
                 (self.ranks[0], self.gate),
                 (self.ranks[1], self.alpha),
-                (self.shape.value_heads, self.beta),
+                (self.beta_width, self.beta),
             ],
         }
     }
@@ -1063,9 +1065,9 @@ impl EntryTuning for KimiProjectTuning {
 }
 
 /// What both Kimi Delta Attention state entries tune over: `RecurrentState`'s
-/// advance with one decay per key channel.
+/// advance with one decay per key channel, and beta's rows (`BV`).
 #[derive(Clone)]
-pub(crate) struct KimiState(pub RecurrentState);
+pub(crate) struct KimiState(pub RecurrentState, pub u64);
 
 /// `kimi_delta_step`, for row classes below [`CHUNKED_ROWS`].
 #[derive(Clone)]
@@ -1147,7 +1149,7 @@ impl KimiState {
         let (delta, tape) = delta_tape_states(inputs, shape, seed)?;
         Ok(KimiStateCase {
             projection: inputs.activation(state.activation, &[rows, shape.channels()], seed + 1)?,
-            beta: inputs.activation(state.activation, &[rows, shape.value_heads], seed + 5)?,
+            beta: inputs.activation(state.activation, &[rows, self.1], seed + 5)?,
             gate: inputs.activation(state.activation, &[rows, inner], seed + 6)?,
             decay: inputs.activation(state.activation, &[rows, inner], seed + 7)?,
             convolution: inputs.weight(scope, WeightKind::RecurrentConvolution)?,
@@ -1185,7 +1187,9 @@ macro_rules! kimi_state_entry {
                 &self,
                 _inputs: &ModelInputs<'_>,
             ) -> Result<Vec<(&'static str, u64)>, String> {
-                Ok(self.0.0.shape.state_statics())
+                let mut statics = self.0.0.shape.state_statics();
+                statics.push(("BV", self.0.1));
+                Ok(statics)
             }
 
             fn unit_work(&self, _statics: &BTreeMap<String, u64>) -> UnitWork {

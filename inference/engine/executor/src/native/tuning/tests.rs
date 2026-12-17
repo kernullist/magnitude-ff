@@ -3425,7 +3425,7 @@ fn stored_attention_choice_must_admit_every_served_span_class() {
                 absorbed: None,
             },
             key_rounding: crate::RoundingArgs::NONE,
-            widths: crate::planning::AttentionWidths {
+            widths: crate::planning::AttentionWidths { output_gate: 0,
                 hidden: 2048,
                 kv_heads: 2,
                 group: 16,

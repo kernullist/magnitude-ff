@@ -997,6 +997,13 @@ void chunk_inputs() {
         }
     } else {
         const uint head = channel_head - 2u * RECURRENT_NK;
+#if RECURRENT_WRITES
+        // The rule's factor of the head's v at the row (Kimi's write gate),
+        // which the scan reads as staged.
+        const float written = recurrent_value_scale(in_, row, head);
+        [[unroll]] for (uint c = 0u; c < CPL; ++c)
+            values[c] *= written;
+#endif
         const uint64_t at = chunk_values_at(inputs, head, row) + uint64_t(lane * CPL) * 4ul;
         if (CPL % 4u == 0u && (at & 15ul) == 0ul) {
             [[unroll]] for (uint c = 0u; c + 3u < CPL; c += 4u)

@@ -443,7 +443,12 @@ fn project_attention(
         ),
     };
     let query = per_head(&query_rows, &[1, heads, width + shape.interleaved_gate()])?;
-    let gate = per_head(&projected.r1, &[1, heads, shape.separate_gate()])?;
+    // A grouped output's gate rows gate its products, not the mix.
+    let gate = if binding.grouped.is_some_and(|grouped| grouped.shape.gated) {
+        semantic_zeros(charges, binding.activation, &[1, heads, 0], ATTENTION, label)?
+    } else {
+        per_head(&projected.r1, &[1, heads, shape.separate_gate()])?
+    };
     let fresh_rows = [u64::from(shape.form.is_fresh()), 1, kv_heads * width];
     let key = per_head(&projected.r2, &fresh_rows)?;
     let value = match shape.form.key_value {

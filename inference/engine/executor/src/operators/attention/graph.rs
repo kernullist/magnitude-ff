@@ -32,7 +32,9 @@ use super::selection::{
     self, CandidateEntries, IndexerClass, IndexerElements, IndexerEntries, IndexerInputs, Projection,
     ProjectionInput,
 };
-use super::split::{AttentionBlock, AttentionPair, AttentionTopology, PickedPart, Plane, SelectionPart};
+use super::split::{
+    AbsorbedQuery, AttentionBlock, AttentionPair, AttentionTopology, PickedPart, Plane, SelectionPart,
+};
 use crate::planning::{GateSpec, KeyValueSpec, RoundingArguments, ValueSpec, axis};
 use crate::programs::native_target_graph::{
     PackedWeight, PlannedWeights, WeightOperands, WeightPort, packed_weight, weight,
@@ -49,7 +51,7 @@ use magnitude_family_contracts::{Rotary, WeightKind, WeightScope};
 use magnitude_kernels::{
     attention_append_dense, attention_append_k8v4, attention_decode, attention_decode_k8v4,
     attention_output, attention_prefill, attention_prefill_k8v4, attention_project, candidate_rows,
-    pool_rows, project_rows, select_unit_segments, unit_reads, widen_rows,
+    norm_gate_rows, pool_rows, project_rows, select_unit_segments, unit_reads, widen_rows,
 };
 use magnitude_state::{CodecSpec, HistoryEncoding, HistoryValue};
 use seismic::{
@@ -65,6 +67,9 @@ pub(crate) struct AttentionGraphEntries<'a, G: GraphDraft + 'a> {
     pub grouped: Option<G::Ranged<'a, project_rows::Entry>>,
     /// An absorbed query's per-head products (`project_rows` over its heads).
     pub absorbed: Option<G::Ranged<'a, project_rows::Entry>>,
+    /// An absorbed tail's latent norm and a grouped output's gate
+    /// (`norm_gate_rows`).
+    pub norm_gate: Option<G::Binding<'a, norm_gate_rows::Entry>>,
     /// A selected read's indexer entries.
     pub selection: Option<SelectionGraphEntries<'a, G>>,
     /// A low-rank query's up projection.
@@ -243,6 +248,7 @@ impl<'a> From<&'a AttentionKernels> for AttentionGraphEntries<'a, NativeGraph> {
             output: (&kernels.output).into(),
             grouped: kernels.grouped.as_ref(),
             absorbed: kernels.absorbed.as_ref(),
+            norm_gate: kernels.norm_gate.as_ref(),
             selection: kernels
                 .selection
                 .as_ref()
@@ -316,6 +322,7 @@ pub(crate) struct CheckedAttentionEntries {
     output: [(&'static str, Element); 2],
     grouped: Option<[(&'static str, Element); 3]>,
     absorbed: Option<[(&'static str, Element); 3]>,
+    norm_gate: Option<[(&'static str, Element); 1]>,
     tail: Option<CheckedTailEntries>,
     history: CodecSpec,
     /// Whether the graphs may list their launch's history row tiles
@@ -581,6 +588,7 @@ impl CheckedAttentionEntries {
                     ("Y", binding.activation),
                 ]
             }),
+            norm_gate: uses_norm_gate(binding).then_some([("A", binding.activation)]),
             tail: CheckedTailEntries::from_tail(binding.tail, binding.output, binding.activation),
             history: binding.history,
         })
@@ -617,6 +625,7 @@ impl CheckedAttentionEntries {
             output: CheckedTailEntries::tail_entries(&self.tail, &self.output[..]),
             grouped: self.grouped.as_ref().map(|grouped| G::bind_ranged(&grouped[..])),
             absorbed: self.absorbed.as_ref().map(|absorbed| G::bind_ranged(&absorbed[..])),
+            norm_gate: self.norm_gate.as_ref().map(|elements| G::bind(&elements[..])),
             selection: self.selection.as_ref().map(|selection| {
                 selection.entries(match self.history.encoding() {
                     HistoryEncoding::Affine => SelectedPrefillEntries::AffineK8V4 {
@@ -641,6 +650,13 @@ impl CheckedAttentionEntries {
 /// Whether `binding`'s prefill graphs may list their launch's history row
 /// tiles where its device reads decoded history: any affine history read
 /// (both dense `B = 0` and selected WorkList `B > 0`).
+/// Whether the operator runs `norm_gate_rows`: an absorbed key whose latent
+/// is normed apart from its tail, or a gated grouped output.
+pub(crate) fn uses_norm_gate(binding: AttentionBinding) -> bool {
+    binding.absorbed().is_some_and(|absorbed| absorbed.shape.normed > 0)
+        || binding.grouped.is_some_and(|grouped| grouped.shape.gated)
+}
+
 pub(crate) fn lists_history_tiles(binding: AttentionBinding) -> bool {
     binding.history.encoding() == HistoryEncoding::Affine
 }
@@ -714,6 +730,11 @@ pub(crate) struct AttentionWeights {
     pub absorbed: Option<PackedWeight>,
     /// The gate projection segment, when gated separately.
     pub gate: GateSpec<PackedWeight>,
+    /// A grouped output's gate, the gate segment of an operator gated so.
+    pub output_gate: Option<PackedWeight>,
+    /// An absorbed key's latent norm (`[W − tail]`), applied apart from the
+    /// attention entries' key norm.
+    pub latent_norm: Option<WorkflowTensor>,
     /// The key and value projection segments, when the layer projects its own
     /// rows.
     pub key_value: KeyValueSpec<PackedWeight>,
@@ -1557,6 +1578,18 @@ impl AttentionWeights {
                 .then(|| packed_weight(graph, planned, scope, WeightKind::QueryKeys, ports, constants))
                 .transpose()?,
             gate,
+            output_gate: numbers
+                .grouped
+                .as_ref()
+                .is_some_and(|grouped| grouped.gated && attends)
+                .then(|| packed_weight(graph, planned, scope, WeightKind::AttentionGate, ports, constants))
+                .transpose()?,
+            latent_norm: numbers
+                .absorbed
+                .as_ref()
+                .is_some_and(|absorbed| absorbed.normed.is_some())
+                .then(|| weight(graph, planned, scope, WeightKind::KeyNorm, ports))
+                .transpose()?,
             key_value,
             query_norm: (attends && layer.query_norm)
                 .then(|| weight(graph, planned, scope, WeightKind::QueryNorm, ports))
@@ -1772,14 +1805,13 @@ pub(crate) fn attention<'a, G: GraphDraft + 'a>(
     // An absent projection segment reads zero rows of the query weight (or the
     // gate weight for an injected separate-gate layer, preserving `GW`).
     let empty_weight = weights.query.weight.slice_leading(0, 0);
-    let empty_gate_weight = weights
-        .gate
-        .separate()
+    let gate_weight = weights.gate.separate().or(weights.output_gate.as_ref());
+    let empty_gate_weight = gate_weight
         .map(|gate| gate.weight.slice_leading(0, 0))
         .unwrap_or_else(|| empty_weight.clone());
     // A history injection reads neither the query's nor the gate's operands.
     let active_query = (!inject_only).then_some(&weights.query);
-    let active_gate = (!inject_only).then(|| weights.gate.separate()).flatten();
+    let active_gate = (!inject_only).then_some(gate_weight).flatten();
     let active_key = weights.key_value.key();
     let active_value = weights.key_value.value();
     let fuse_selection = kernels.selection.is_some_and(|sel| sel.project.is_none());
@@ -1994,18 +2026,56 @@ pub(crate) fn attention<'a, G: GraphDraft + 'a>(
     let attended_heads = if inject_only { Dim::from(0) } else { heads.clone() };
     let fresh = axis(form.is_fresh());
     let key_width = widths.key_width();
+    // A grouped output's gate rows wait for its products; the mix entries
+    // read no gate of it.
+    let output_gate = numbers
+        .grouped
+        .as_ref()
+        .is_some_and(|grouped| grouped.gated)
+        .then(|| projected.r1.clone());
+    // An absorbed key whose latent is normed apart from its tail: the
+    // entries read the normed row and norm no key themselves. Each key
+    // head's row is normed on its own.
+    let key = match (&numbers.absorbed, kernels.norm_gate, &weights.latent_norm) {
+        (Some(AbsorbedQuery { normed: Some(normed), .. }), Some(entry), Some(norm)) => {
+            let head_rows = rows * &widths.kv_heads;
+            graph
+                .enqueue(
+                    entry,
+                    &[
+                        ("M", head_rows.clone()),
+                        ("W", width.clone()),
+                        ("N", normed.clone()),
+                        ("GN", Dim::from(0)),
+                    ],
+                    norm_gate_rows::WorkflowArgs {
+                        rows: (&projected.r2.reshape(&[head_rows.clone(), width.clone()])).into(),
+                        norm: (&norm.reshape(&[normed.clone()])).into(),
+                        // No gate: zero columns of the activation rows.
+                        gate: (&projected.r2.slice_leading(0, 0).reshape(&[head_rows, Dim::from(0)])).into(),
+                        epsilon: topology.head_epsilon.f32(),
+                    },
+                )?
+                .value
+        }
+        (Some(AbsorbedQuery { normed: Some(_), .. }), ..) => {
+            return Err("an absorbed latent norm without its entry or weight".into());
+        }
+        _ => projected.r2.clone(),
+    };
     let projected = ProjectedRows {
         query: query.reshape(&[
             rows.clone(),
             attended_heads.clone(),
             width + widths.interleaved_gate(form),
         ]),
-        gate: projected
-            .r1
-            .reshape(&[rows.clone(), attended_heads, widths.separate_gate(form)]),
-        key: projected
-            .r2
-            .reshape(&[fresh.clone(), rows.clone(), key_width.clone()]),
+        gate: match output_gate {
+            Some(_) => projected.r1.slice_leading(0, 0).reshape(&[rows.clone(), attended_heads, Dim::from(0)]),
+            None => projected
+                .r1
+                .reshape(&[rows.clone(), attended_heads, widths.separate_gate(form)]),
+        },
+        key: key.reshape(&[fresh.clone(), rows.clone(), key_width.clone()]),
         value: match form.key_value {
             KeyValueSpec::Shared | KeyValueSpec::Fresh { value: ValueSpec::Projected(()), .. } => {
                 projected.r3.reshape(&[fresh, rows.clone(), key_width])
@@ -2147,6 +2217,32 @@ pub(crate) fn attention<'a, G: GraphDraft + 'a>(
                     },
                 )?
                 .value;
+            // A gated output: each product by sigmoid of its gate row.
+            let products = match (&output_gate, kernels.norm_gate) {
+                (None, _) => products,
+                (Some(gate), Some(entry)) => {
+                    let low = &grouped.groups * &grouped.rank;
+                    let absent = GraphConstant::absent(graph, constants)?.tensor().clone();
+                    graph
+                        .enqueue(
+                            entry,
+                            &[
+                                ("M", rows.clone()),
+                                ("W", low.clone()),
+                                ("N", Dim::from(0)),
+                                ("GN", low.clone()),
+                            ],
+                            norm_gate_rows::WorkflowArgs {
+                                rows: (&products.reshape(&[rows.clone(), low.clone()])).into(),
+                                norm: (&absent.slice_leading(0, 0)).into(),
+                                gate: (&gate.reshape(&[rows.clone(), low])).into(),
+                                epsilon: 0.0f32.into(),
+                            },
+                        )?
+                        .value
+                }
+                (Some(_), None) => return Err("a gated grouped output without its entry".into()),
+            };
             (
                 products.reshape(&[rows.clone(), grouped.groups.clone(), grouped.rank.clone()]),
                 (grouped.groups.clone(), grouped.rank.clone()),
@@ -3214,7 +3310,7 @@ mod tests {
                 absorbed: None,
             },
             key_rounding: crate::RoundingArgs::NONE,
-            widths: AttentionWidths {
+            widths: AttentionWidths { output_gate: 0,
                 hidden: 4096,
                 kv_heads: 1,
                 group: 64,

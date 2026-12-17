@@ -1199,7 +1199,7 @@ mod tests {
                 "stream_mix_sinkhorn",
                 &[],
                 "",
-                &[("H", 2048), ("S", 4), ("P", 4)],
+                &[("H", 2048), ("S", 4), ("P", 4), ("F", 0)],
             )
             .unwrap_or_else(|e| panic!("stream_mix_sinkhorn domain_statics on {backend:?}: {e:?}"));
             stream_impl

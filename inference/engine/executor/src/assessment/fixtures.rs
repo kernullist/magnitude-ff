@@ -300,7 +300,7 @@ pub(crate) fn declared_model(
                 )),
             }))
         } else {
-            Operator::GatedDelta(Box::new(GatedDelta {
+            Operator::GatedDelta(Box::new(GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
                 convolution_width: c.convolution_width,
                 key_heads: c.key_heads,
                 value_heads: c.value_heads,

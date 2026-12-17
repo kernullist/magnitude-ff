@@ -1064,6 +1064,13 @@ impl MeshShardPlan {
                     attn.heads
                 ));
             }
+            if matches!(attn.query_keys, magnitude_family_contracts::QueryKeys::Absorbed { tail, .. } if tail != 0)
+                || matches!(attn.output, OutputProjection::GroupedLowRank { gate: Some(_), .. })
+            {
+                return Err(format!(
+                    "attention layer {key:?}: an absorbed key tail or a gated grouped output requires replicated attention"
+                ));
+            }
             for r in &mut plan.ranks {
                 let qr = r.attention.q_heads;
                 let kvr = expected_attention_kv_range(attn.heads, attn.kv_heads, qr).map_err(
@@ -1300,9 +1307,15 @@ impl MeshShardPlan {
         // PerHead & PerChannel decay, Full & LowRank output gate).
         let mut recurrent_spec: Option<(u64, u64, u64, RecurrentHeadMapping, bool, bool)> = None;
         let mut recurrent_uniform = true;
+        // Raon Delta Attention's write gate and full per-channel gate have no
+        // sharded recurrent path.
+        let mut recurrent_unshardable = false;
         for block in &decoder.blocks {
             for sublayer in &block.sublayers {
                 if let magnitude_family_contracts::Operator::GatedDelta(delta) = &sublayer.op {
+                    recurrent_unshardable |= delta.beta_form != magnitude_family_contracts::BetaForm::Plain
+                        || (matches!(delta.decay, RecurrentDecay::PerChannel { .. })
+                            && matches!(delta.output_gate.projection, GateProjection::Full(_)));
                     let spec = (
                         delta.key_heads,
                         delta.value_heads,
@@ -1346,6 +1359,12 @@ impl MeshShardPlan {
                         if !recurrent_uniform {
                             return Err(
                                 "sharded recurrent placement rejected: model contains non-uniform GatedDelta layers"
+                                    .into(),
+                            );
+                        }
+                        if recurrent_unshardable {
+                            return Err(
+                                "sharded recurrent placement rejected: a write-gated or full-gated per-channel GatedDelta layer"
                                     .into(),
                             );
                         }
@@ -2329,7 +2348,7 @@ mod tests {
 
         let gated_delta_op = |p: &str, hidden: u64, nk: u64, nv: u64, width: u64| {
             let ch = (2 * nk + nv) * width;
-            Operator::GatedDelta(Box::new(GatedDelta {
+            Operator::GatedDelta(Box::new(GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
                 key_heads: nk,
                 value_heads: nv,
                 width,
@@ -2500,7 +2519,7 @@ mod tests {
                 norm: rms("blk.0.attn_q_a_norm.weight", 1536),
                 up: w("blk.0.attn_q_b.weight", vec![64 * 192, 1536]),
             },
-            query_keys: QueryKeys::Absorbed {
+            query_keys: QueryKeys::Absorbed { tail: 0,
                 weight: w("blk.0.attn_k_b.weight", vec![64 * 512, 192]),
                 width: 192,
             },
@@ -2524,7 +2543,7 @@ mod tests {
             log_scale: None,
             media_rows: MediaRowAttention::Causal,
             sinks: AttentionSinks::None,
-            output: OutputProjection::GroupedLowRank {
+            output: OutputProjection::GroupedLowRank { gate: None,
                 groups: 4,
                 rank: 256,
                 a: w("blk.0.attn_o_a.weight", vec![4 * 256, 16 * 512]),

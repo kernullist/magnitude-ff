@@ -35,6 +35,7 @@ members = [
   "engine/families/glm5next",
   "engine/families/inkling2",
   "engine/families/ergo",
+  "engine/families/raon1",
   "engine/families/registry",
   "engine/templates",
   "engine/serving",

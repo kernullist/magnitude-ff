@@ -3927,7 +3927,7 @@ pub(crate) mod tests {
             scale: (width as f64).powf(-0.5),
             media_rows: MediaRowAttention::Causal,
             sinks: AttentionSinks::Static(w("blk.0.attn_sinks.weight", &[heads])),
-            output: OutputProjection::GroupedLowRank {
+            output: OutputProjection::GroupedLowRank { gate: None,
                 groups,
                 rank: output_rank,
                 a: w("blk.0.attn_output_a.weight", &[ranks, columns]),
@@ -3986,7 +3986,7 @@ pub(crate) mod tests {
             scale: (width as f64).powf(-0.5),
             media_rows: MediaRowAttention::Causal,
             sinks: AttentionSinks::Static(w("blk.1.attn_sinks.weight", &[heads])),
-            output: OutputProjection::GroupedLowRank {
+            output: OutputProjection::GroupedLowRank { gate: None,
                 groups,
                 rank: output_rank,
                 a: w("blk.1.attn_output_a.weight", &[ranks, columns]),

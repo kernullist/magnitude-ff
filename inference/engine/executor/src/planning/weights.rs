@@ -1220,6 +1220,10 @@ pub struct AttentionWidths<D> {
     /// source (its selection's `top`); 0 for a layer reading one source.
     /// The dense attending entries alone hold it.
     pub picks: D,
+    /// A grouped output's gate rows (`GroupedOutputGate`, `groups·rank`),
+    /// which the projection's gate segment projects beside any separate
+    /// gate's; 0 without one.
+    pub output_gate: D,
 }
 
 impl<D> Numbers<D> for AttentionWidths<D> {
@@ -1232,6 +1236,7 @@ impl<D> Numbers<D> for AttentionWidths<D> {
             rotary_pairs: f(self.rotary_pairs),
             width: f(self.width),
             picks: f(self.picks),
+            output_gate: f(self.output_gate),
         }
     }
 }
@@ -1269,9 +1274,9 @@ impl AttentionWidths<Dim> {
         self.heads() * (&self.width + self.interleaved_gate(form))
     }
 
-    /// `GR`: separate gate projection rows.
+    /// `GR`: separate gate projection rows, or a grouped output's gate rows.
     pub(crate) fn gate_rows<T, A>(&self, form: &AttentionForm<T, A>) -> Dim {
-        self.heads() * self.separate_gate(form)
+        self.heads() * self.separate_gate(form) + self.output_gate.clone()
     }
 
     /// `KV · W`: a row's keys or values.
@@ -1580,6 +1585,9 @@ impl AttentionBinding {
 pub struct GroupedOutputBinding {
     pub shape: GroupedOutputShape,
     pub element: Element,
+    /// Its gate's weight element (`GroupedOutputGate`), projected in the
+    /// projection's gate segment; none when ungated.
+    pub gate: Option<Element>,
 }
 
 /// `project_rows`' axes of a grouped attention output: `groups` (G), each
@@ -1589,6 +1597,9 @@ pub struct GroupedOutputShape {
     pub groups: u64,
     pub inputs: u64,
     pub rank: u64,
+    /// Whether its `groups·rank` products are gated by `sigmoid` of the
+    /// projection's gate rows (`norm_gate_rows`).
+    pub gated: bool,
 }
 
 /// An absorbed query's per-head products (`project_rows` with one group a
@@ -1607,6 +1618,11 @@ pub struct AbsorbedQueryShape {
     pub heads: u64,
     pub width: u64,
     pub keys: u64,
+    /// The leading key columns its own key norm normalizes before the
+    /// attention entries read the row (`norm_gate_rows`, the latent beside
+    /// an unnormed tail, `QueryKeys::Absorbed::tail`); 0 where the entries'
+    /// key norm covers the row.
+    pub normed: u64,
 }
 
 impl AttentionBinding {
@@ -1650,7 +1666,9 @@ impl AttentionBinding {
     /// The weight the projection's gate segment reads: its own, or the query
     /// segment's when absent.
     pub fn gate_segment(&self) -> Element {
-        self.gate().unwrap_or_else(|| self.query_segment())
+        self.gate()
+            .or_else(|| self.grouped.and_then(|grouped| grouped.gate))
+            .unwrap_or_else(|| self.query_segment())
     }
 
     /// The weight the projection's key segment reads: its own, or the query
@@ -1889,17 +1907,20 @@ pub enum RecurrentForm {
     /// Kimi Delta Attention: one bounded decay per key channel. `gate` and
     /// `alpha` are the low-rank down projections, which `attention_project`
     /// publishes with qkv and beta, and `project_rows` expands their products
-    /// through these up projections for the `kimi_delta_*` state entries.
-    /// `gate_rank` and `alpha_rank` are the down projections' rows
-    /// (`gated_delta::ranks`), `attention_project`'s gate and key segments.
-    /// `decay_lower` is the bounded decay's lower bound
-    /// (`gated_delta::decay_lower`) as `f32` bits: the entries' `decay_lower`.
+    /// through these up projections for the `kimi_delta_*` state entries; a
+    /// full gate (`gate_up` none) publishes z itself. `gate_rank` and
+    /// `alpha_rank` are the projections' rows (`gated_delta::ranks`),
+    /// `attention_project`'s gate and key segments. `decay_lower` is the
+    /// bounded decay's lower bound (`gated_delta::decay_lower`) as `f32`
+    /// bits: the entries' `decay_lower`. `beta_width` is beta's rows, the
+    /// entries' `BV`: NV, or 2 NV under a write gate.
     PerChannel {
         decay_lower: u32,
-        gate_up: Element,
+        gate_up: Option<Element>,
         alpha_up: Element,
         gate_rank: u64,
         alpha_rank: u64,
+        beta_width: u64,
     },
 }
 

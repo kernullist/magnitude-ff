@@ -1624,7 +1624,7 @@ impl<'d> DraftSplit<'d> {
             {
                 None => (None, None),
                 Some(geometry) => {
-                    let StreamsMixing::Sinkhorn { input, numerics } = geometry.mixing else {
+                    let StreamsMixing::Sinkhorn { input, form, numerics } = geometry.mixing else {
                         return Err("draft layers admit Sinkhorn hyper-connections only".into());
                     };
                     let exit = match input {
@@ -1638,6 +1638,7 @@ impl<'d> DraftSplit<'d> {
                         streams: geometry.streams,
                         mixing: StreamsMixing::Sinkhorn {
                             input,
+                            form,
                             numerics: u64::from(numerics.iterations),
                         },
                     };
@@ -6556,7 +6557,7 @@ mod composition_tests {
                 sinks: magnitude_family_contracts::AttentionSinks::Static(
                     WeightDescriptor::stored(format!("{prefix}attn_sinks.weight"), &[heads]),
                 ),
-                output: OutputProjection::GroupedLowRank {
+                output: OutputProjection::GroupedLowRank { gate: None,
                     groups,
                     rank: o_rank,
                     a: WeightDescriptor::stored(
@@ -6659,7 +6660,7 @@ mod composition_tests {
 
         let residual = ResidualForm::HyperConnections(HyperConnections {
             streams,
-            mixing: HyperConnectionMixing::Sinkhorn {
+            mixing: HyperConnectionMixing::Sinkhorn { form: magnitude_family_contracts::SinkhornForm::Softmax,
                 iterations: 20,
                 epsilon: eps,
                 norm_epsilon: eps,

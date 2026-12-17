@@ -492,6 +492,9 @@ pub(crate) struct AbsorbedQuery<D = Dim> {
     pub heads: D,
     pub width: D,
     pub keys: D,
+    /// The key row's leading columns normed apart (`norm_gate_rows`), where
+    /// an unnormed tail follows them.
+    pub normed: Option<D>,
 }
 
 /// A grouped output's `project_rows` axes.
@@ -500,6 +503,9 @@ pub(crate) struct GroupedOutput<D = Dim> {
     pub groups: D,
     pub inputs: D,
     pub rank: D,
+    /// Whether its products are gated (`norm_gate_rows` over the
+    /// projection's gate rows).
+    pub gated: bool,
 }
 
 /// A selected read over token rows at one class: whether the class scores,
@@ -637,11 +643,13 @@ impl<D> Numbers<D> for AttentionBlock<D> {
                 groups: f(grouped.groups),
                 inputs: f(grouped.inputs),
                 rank: f(grouped.rank),
+                gated: grouped.gated,
             }),
             absorbed: self.absorbed.map(|absorbed| AbsorbedQuery {
                 heads: f(absorbed.heads),
                 width: f(absorbed.width),
                 keys: f(absorbed.keys),
+                normed: absorbed.normed.map(&mut *f),
             }),
             selection: self.selection.map(|read| SelectedRead {
                 scored: read.scored,
@@ -713,11 +721,13 @@ pub(crate) fn split(
             groups: grouped.groups,
             inputs: grouped.inputs,
             rank: grouped.rank,
+            gated: grouped.gated,
         }),
         absorbed: operator::absorbed_query(attention).map(|absorbed| AbsorbedQuery {
             heads: absorbed.heads,
             width: absorbed.width,
             keys: absorbed.keys,
+            normed: (absorbed.normed > 0).then_some(absorbed.normed),
         }),
         selection: selected.map(|(numbers, _)| numbers),
         picked: picked.map(|(numbers, _)| numbers),

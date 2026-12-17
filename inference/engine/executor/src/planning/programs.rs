@@ -1370,9 +1370,9 @@ fn draft_program_plan(
     }
     let streams = operators::streams::StreamsGeometry::from_residual(hidden, &draft.residual)?
         .map(|geometry| {
-            let (input, mixing) = match geometry.mixing {
-                operators::streams::StreamsMixing::Sinkhorn { input, numerics } => {
-                    (input, numerics)
+            let (input, form, mixing) = match geometry.mixing {
+                operators::streams::StreamsMixing::Sinkhorn { input, form, numerics } => {
+                    (input, form, numerics)
                 }
                 operators::streams::StreamsMixing::LowRank { .. } => {
                     return Err(PlanError::Unsupported(
@@ -1392,6 +1392,7 @@ fn draft_program_plan(
                 hidden: geometry.hidden,
                 streams: geometry.streams,
                 input,
+                form,
                 mixing,
                 exit,
             })

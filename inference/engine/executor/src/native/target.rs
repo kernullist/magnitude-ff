@@ -19,7 +19,7 @@ use magnitude_kernels::{
 use magnitude_kernels::{
     dense_up, feature_rows, routed_down, routed_experts_up, routed_gate_up, routed_scatter,
     routed_select, routed_up, state_space_chunk, state_space_gate, state_space_step, tap_rows,
-    widen_rows,
+    norm_gate_rows, widen_rows,
 };
 use magnitude_kernels::{short_conv_project, short_conv_rows};
 use magnitude_kernels::{
@@ -553,6 +553,9 @@ pub struct AttentionKernels {
     pub grouped: Option<RangedKernels<project_rows::Entry>>,
     /// An absorbed query's per-head products (`AttentionBinding::absorbed`).
     pub absorbed: Option<RangedKernels<project_rows::Entry>>,
+    /// An absorbed key's latent norm and a grouped output's gate
+    /// (`operators::attention::graph::uses_norm_gate`).
+    pub norm_gate: Option<NativeKernel<norm_gate_rows::Entry>>,
     /// A selected read's indexer and selected prefill
     /// (`AttentionBinding::selection`).
     pub selection: Option<SelectionKernels>,
@@ -858,7 +861,8 @@ pub enum RecurrentFormKernels {
 #[derive(Clone, Debug)]
 pub struct KimiKernels {
     pub project: RangedKernels<attention_project::Entry>,
-    pub gate_up: RangedKernels<project_rows::Entry>,
+    /// None for a full gate, whose projection segment is z.
+    pub gate_up: Option<RangedKernels<project_rows::Entry>>,
     pub alpha_up: RangedKernels<project_rows::Entry>,
     pub step: NativeKernel<kimi_delta_step::Entry>,
     pub chunk: NativeKernel<kimi_delta_chunk::Entry>,

@@ -992,6 +992,14 @@ pub trait Rule<'a> {
     /// `decay` (`decays` floats).
     fn gates(&self, row: usize, head: usize, decay: &mut [f32]) -> f32;
 
+    /// The factor value head `head`'s convolved v takes at `row` before the
+    /// rule reads it: 1, or a write gate's ratio to the erase gate (KDA's
+    /// `BetaForm::WriteGate`).
+    #[inline(always)]
+    fn value_scale(&self, _row: usize, _head: usize) -> f32 {
+        1.0
+    }
+
     /// z of value head `head` at `row`: W values in A.
     fn gate_input(&self, row: usize, head: usize) -> &'a [<Self::Act as Element>::Storage];
 
@@ -1021,6 +1029,14 @@ pub trait Rule<'a> {
         r.convolve(slot, local, 0..channels, out);
         for head in 0..2 * nk {
             r.normalize(&mut out[head * w..(head + 1) * w], head < nk);
+        }
+        for head in 0..nv {
+            let scale = self.value_scale(slot.lo + local, head);
+            if scale != 1.0 {
+                for value in &mut out[(2 * nk + head) * w..(2 * nk + head + 1) * w] {
+                    *value *= scale;
+                }
+            }
         }
         let (betas, factors) = out[channels..].split_at_mut(nv);
         for (head, beta) in betas.iter_mut().enumerate() {
@@ -1412,6 +1428,12 @@ impl<'a, R: Rule<'a>> Prologue for Fused<'_, R> {
         r.prepare_key_head(&self.slot, local, r.key_head(self.head), self.query, self.key);
         let value_channel = (2 * r.key_heads + self.head) * r.width;
         r.convolve(&self.slot, local, value_channel + self.rows.start..value_channel + self.rows.end, self.value);
+        let scale = self.rule.value_scale(row, self.head);
+        if scale != 1.0 {
+            for value in self.value.iter_mut() {
+                *value *= scale;
+            }
+        }
         let beta = self.rule.gates(row, self.head, self.decay);
         Inputs { query: self.query, key: self.key, value: self.value, beta, decay: self.decay }
     }

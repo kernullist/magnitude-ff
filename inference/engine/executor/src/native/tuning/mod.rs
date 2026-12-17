@@ -6487,7 +6487,7 @@ mod estimated_times_tests {
                 output_rotary: false,
                 absorbed: None,
             },
-            widths: crate::planning::AttentionWidths {
+            widths: crate::planning::AttentionWidths { output_gate: 0,
                 hidden: 4096,
                 kv_heads: 8,
                 group: 4,

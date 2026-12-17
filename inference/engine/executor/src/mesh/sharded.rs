@@ -229,7 +229,11 @@ fn shard_operator(
                 magnitude_family_contracts::QueryKeys::Absorbed {
                     weight,
                     width: query_width,
+                    tail,
                 } => {
+                    // A tail would follow each head's absorbed columns; the
+                    // slice below cuts whole heads of the latent alone.
+                    assert_eq!(*tail, 0, "sharded absorbed attention with a tail is refused at planning");
                     weight.shape[0] = o_cols;
                     new_q_heads * *query_width
                 }
@@ -28241,7 +28245,7 @@ mod tests {
         let rec_channels = (2 * rec_k + rec_v) * state;
         for idx in 0..(attn_layers + delta_layers) {
             let mixer = if idx < delta_layers {
-                Operator::GatedDelta(Box::new(GatedDelta {
+                Operator::GatedDelta(Box::new(GatedDelta { beta_form: magnitude_family_contracts::BetaForm::Plain,
                     convolution_width: 4,
                     key_heads: rec_k,
                     value_heads: rec_v,

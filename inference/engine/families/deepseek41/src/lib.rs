@@ -506,7 +506,16 @@ impl Geometry {
         norm: &str,
         op: Operator,
     ) -> Result<Sublayer, FamilyError> {
-        binders::sinkhorn_sited(weight, self.streams, self.hidden, self.epsilon, site, norm, op)
+        binders::sinkhorn_sited(
+            weight,
+            self.streams,
+            self.hidden,
+            self.epsilon,
+            magnitude_family_contracts::SinkhornForm::Softmax,
+            site,
+            norm,
+            op,
+        )
     }
 
     /// A compressed layer's second history source (part 1): its own pooled
@@ -845,6 +854,7 @@ pub fn inspect_components(
                     epsilon: m.positive_number("hyper_connection.epsilon")?,
                     norm_epsilon: geometry.epsilon,
                     input: SinkhornInput::PreviousSite,
+                    form: magnitude_family_contracts::SinkhornForm::Softmax,
                 },
             }),
             entry: EntryForm {

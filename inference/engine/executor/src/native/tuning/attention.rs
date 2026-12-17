@@ -2276,7 +2276,7 @@ mod tests {
                     absorbed: None,
                 },
                 key_rounding: crate::RoundingArgs::NONE,
-                widths: crate::planning::AttentionWidths {
+                widths: crate::planning::AttentionWidths { output_gate: 0,
                     hidden: 2560,
                     kv_heads: 4,
                     group: 4,
@@ -2468,7 +2468,7 @@ mod tests {
                     absorbed: None,
                 },
                 key_rounding: crate::RoundingArgs::NONE,
-                widths: crate::planning::AttentionWidths {
+                widths: crate::planning::AttentionWidths { output_gate: 0,
                     hidden: 4096,
                     kv_heads: 1,
                     group: 64,
@@ -2571,7 +2571,7 @@ mod tests {
                     absorbed: None,
                 },
                 key_rounding: crate::RoundingArgs::NONE,
-                widths: crate::planning::AttentionWidths {
+                widths: crate::planning::AttentionWidths { output_gate: 0,
                     hidden: 2048,
                     kv_heads: 2,
                     group: 16,
@@ -2649,7 +2649,7 @@ mod tests {
                     absorbed: None,
                 },
                 key_rounding: crate::RoundingArgs::NONE,
-                widths: crate::planning::AttentionWidths {
+                widths: crate::planning::AttentionWidths { output_gate: 0,
                     hidden: 2048,
                     kv_heads: 2,
                     group: 16,

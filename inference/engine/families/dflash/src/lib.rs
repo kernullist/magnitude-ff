@@ -934,6 +934,7 @@ fn deepseek41_dspark_blocks(
             epsilon: hc_epsilon,
             norm_epsilon: epsilon,
             input: SinkhornInput::PreviousSite,
+            form: magnitude_family_contracts::SinkhornForm::Softmax,
         },
     });
     let window = m.integer("attention.sliding_window")?;
@@ -1046,6 +1047,7 @@ fn deepseek41_dspark_blocks(
             streams,
             hidden,
             epsilon,
+            magnitude_family_contracts::SinkhornForm::Softmax,
             "attn",
             "attn_norm",
             Operator::Attention(Box::new(attention)),
@@ -1056,6 +1058,7 @@ fn deepseek41_dspark_blocks(
             streams,
             hidden,
             epsilon,
+            magnitude_family_contracts::SinkhornForm::Softmax,
             "ffn",
             "ffn_norm",
             Operator::RoutedFfn(Box::new(routed)),

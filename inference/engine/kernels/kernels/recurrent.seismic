@@ -705,14 +705,27 @@ native gated_delta_chunk for cpu from "cpu/gated_delta_chunk.rs":
 #   bias, `log d = decay_lower * sigmoid(-rate[h] * (a + time_bias[h * W + c]))`
 #   (`decay_lower` < 0), and d = exp(log d) scales state column c;
 # - tape row i is (u [NV, W], k [NK, W], d [NV, W]): the decay factors of
-#   every channel, so S <- S diag(d) + u k^T replays it.
+#   every channel, so S <- S diag(d) + u k^T replays it;
+# - beta's input `beta[M, BV]`: BV = NV, the erase logits b alone, or
+#   BV = 2 NV, b then the write gate's offsets e (Raon Delta Attention,
+#   `BetaForm::WriteGate`), whose write gate sigmoid(b + e) differs from the
+#   erase gate sigmoid(b): S <- S diag(d) + (sigmoid(b + e) v - sigmoid(b)
+#   S diag(d) k) k^T, which is the rule with beta = sigmoid(b) and each value
+#   head's convolved v scaled by `write_ratio(b, b + e)`.
 # ---------------------------------------------------------------------------
+
+# sigmoid(write) / sigmoid(erase), as exp(softplus(-erase) - softplus(-write))
+# so that neither logit's exponential overflows.
+fn write_ratio(erase: f32, write: f32) -> f32:
+    let lost = max(-erase, 0.0) + log(1.0 + exp(-abs(erase)))
+    let kept = max(-write, 0.0) + log(1.0 + exp(-abs(write)))
+    return exp(lost - kept)
 
 # `kimi_delta_advance`: `delta_advance` with one decay factor per key
 # channel, `log d = decay_lower * sigmoid(-rate[h] * (a + time_bias[h * W + c]))`,
 # and beta = sigmoid(b), each from its own input.
-fn kimi_delta_advance[M, B, S, NK, NV, W, T](
-    beta: &tensor[M, NV] A, gate: &tensor[M, NV * W] A, decay: &tensor[M, NV * W] A,
+fn kimi_delta_advance[M, B, S, NK, NV, W, T, BV](
+    beta: &tensor[M, BV] A, gate: &tensor[M, NV * W] A, decay: &tensor[M, NV * W] A,
     convolved: &tensor[M, (2 * NK + NV) * W] f32,
     rate: &tensor[NV] f32, time_bias: &tensor[NV * W] f32, recurrent_norm: &tensor[W] RN,
     segments: &tensor[B + 1, 2] i32, stop: &tensor[B] i32,
@@ -720,22 +733,31 @@ fn kimi_delta_advance[M, B, S, NK, NV, W, T](
     delta: &mut tensor[S, NV, W, W] f32,
     tape: &mut tensor[S, T, 2 * NV * W + NK * W] f32,
     norm_epsilon: f32, epsilon: f32, decay_lower: f32, grouped: bool, gate_function: i32)
-    -> tensor[M, NV, W] A where T >= 0:
+    -> tensor[M, NV, W] A where T >= 0 and BV >= NV and (BV == NV or BV == 2 * NV):
     let mut factors = tensor[M, NV, W] f32
     let mut row_beta = tensor[M, NV] f32
+    let mut written = tensor[M, (2 * NK + NV) * W] f32
     for row in 0..M:
+        for channel in 0..(2 * NK + NV) * W:
+            written[row, channel] = convolved[row, channel]
         for value_head in 0..NV:
-            row_beta[row, value_head] = 1.0 / (1.0 + exp(-f32(beta[row, value_head])))
+            let erase = f32(beta[row, value_head])
+            row_beta[row, value_head] = 1.0 / (1.0 + exp(-erase))
+            if BV == 2 * NV:
+                let ratio = write_ratio(erase, erase + f32(beta[row, NV + value_head]))
+                for column in 0..W:
+                    let channel = (2 * NK + value_head) * W + column
+                    written[row, channel] = written[row, channel] * ratio
             for column in 0..W:
                 let channel = value_head * W + column
                 let shifted = f32(decay[row, channel]) + time_bias[channel]
                 factors[row, value_head, column] = exp(decay_lower / (1.0 + exp(rate[value_head] * shifted)))
-    return delta_advance(factors, row_beta, gate, convolved, recurrent_norm, segments, stop, previous_bank,
+    return delta_advance(factors, row_beta, gate, written, recurrent_norm, segments, stop, previous_bank,
         previous_tape, following_bank, delta, tape, norm_epsilon, epsilon, grouped, gate_function)
 
 # The whole oracle: the convolution, then the advance.
-fn kimi_delta_rows[M, B, S, NK, NV, W, C, T](
-    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, NV] A,
+fn kimi_delta_rows[M, B, S, NK, NV, W, C, T, BV](
+    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, BV] A,
     gate: &tensor[M, NV * W] A, decay: &tensor[M, NV * W] A,
     convolution: &tensor[(2 * NK + NV) * W, C] f32,
     rate: &tensor[NV] f32, time_bias: &tensor[NV * W] f32, recurrent_norm: &tensor[W] RN,
@@ -745,7 +767,7 @@ fn kimi_delta_rows[M, B, S, NK, NV, W, C, T](
     delta: &mut tensor[S, NV, W, W] f32,
     tape: &mut tensor[S, T, 2 * NV * W + NK * W] f32,
     norm_epsilon: f32, epsilon: f32, decay_lower: f32, grouped: bool, gate_function: i32)
-    -> tensor[M, NV, W] A where T >= 0:
+    -> tensor[M, NV, W] A where T >= 0 and BV >= NV and (BV == NV or BV == 2 * NV):
     let convolved = gated_delta_convolve(projection, convolution, segments, stop, previous_bank,
         previous_tape, following_bank, window)
     return kimi_delta_advance(beta, gate, decay, convolved, rate, time_bias, recurrent_norm, segments,
@@ -754,8 +776,8 @@ fn kimi_delta_rows[M, B, S, NK, NV, W, C, T](
 
 # Row-sequential state advance for small row classes: `gated_delta_step`'s
 # decomposition, each row staging its W decay factors per value head.
-fn kimi_delta_step[M, B, S, NK, NV, W, C, T](
-    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, NV] A,
+fn kimi_delta_step[M, B, S, NK, NV, W, C, T, BV](
+    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, BV] A,
     gate: &tensor[M, NV * W] A, decay: &tensor[M, NV * W] A,
     convolution: &tensor[(2 * NK + NV) * W, C] f32,
     rate: &tensor[NV] f32, time_bias: &tensor[NV * W] f32, recurrent_norm: &tensor[W] RN,
@@ -765,7 +787,7 @@ fn kimi_delta_step[M, B, S, NK, NV, W, C, T](
     delta: &slab mut tensor[S, NV, W, W] f32,
     tape: &slab mut tensor[S, T, 2 * NV * W + NK * W] f32,
     norm_epsilon: f32, epsilon: f32, decay_lower: f32, grouped: bool, gate_function: i32,
-    slab_banks: u32) -> tensor[M, NV, W] A where T >= 0:
+    slab_banks: u32) -> tensor[M, NV, W] A where T >= 0 and BV >= NV and (BV == NV or BV == 2 * NV):
     return kimi_delta_rows(projection, beta, gate, decay, convolution, rate, time_bias,
         recurrent_norm, segments, stop, previous_bank, previous_tape, following_bank, window, delta,
         tape, norm_epsilon, epsilon, decay_lower, grouped, gate_function)
@@ -775,7 +797,7 @@ fn kimi_delta_step[M, B, S, NK, NV, W, C, T](
 # decay factors in threadgroup memory beside the arrival flag; that must fit
 # the 32768 bytes, which refuses ROWS == W up to W = 64.
 native kimi_delta_step for metal from "metal/kimi_delta_step.metal":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     params (ROWS in [32, 16, 64] default 32)
     where W % 32 == 0 and W <= 256 and ROWS <= W and W % ROWS == 0 and (2048 / W) * (3 * W + ROWS + 1) * 4 + 4 <= device.shared_bytes_per_group
     scratch mixed bytes (M * NV * W * 4)
@@ -787,7 +809,7 @@ native kimi_delta_step for metal from "metal/kimi_delta_step.metal":
 # CUDA: `gated_delta_step`'s launch and default, staging W decay factors
 # per row.
 native kimi_delta_step for cuda from "cuda/kimi_delta_step.cu":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     where W % 32 == 0 and NV % 4 == 0
     scratch mixed bytes (M * NV * W * 4)
     scratch arrivals bytes (NV * 4) sync
@@ -799,7 +821,7 @@ native kimi_delta_step for cuda from "cuda/kimi_delta_step.cu":
 # Vulkan: `gated_delta_step`'s launches; shared: a span's prepared q | k | v
 # channels, beta and the W decay factors of each row.
 native kimi_delta_step for vulkan from "vulkan/kimi_delta_step.comp":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     params (ROWS in [2, 4] default 2, WARPS in [4, 8] default 4)
     where W % 32 == 0 and W <= 256 and W % (ROWS * WARPS) == 0 and C <= 8 and 8 * (3 * W + ROWS * WARPS + 1) * 4 <= device.shared_bytes_per_group
     scratch mixed bytes (M * NV * W * 4)
@@ -837,8 +859,8 @@ native kimi_delta_step for cpu from "cpu/kimi_delta_step.rs":
 # Slots of at most SEQUENTIAL_ROWS rows and the rows after a stop row advance
 # row-sequentially with `kimi_delta_step`'s bits. `ROWS` never changes result
 # bits.
-fn kimi_delta_chunk[M, B, S, NK, NV, W, C, T](
-    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, NV] A,
+fn kimi_delta_chunk[M, B, S, NK, NV, W, C, T, BV](
+    projection: &tensor[M, (2 * NK + NV) * W] A, beta: &tensor[M, BV] A,
     gate: &tensor[M, NV * W] A, decay: &tensor[M, NV * W] A,
     convolution: &tensor[(2 * NK + NV) * W, C] f32,
     rate: &tensor[NV] f32, time_bias: &tensor[NV * W] f32, recurrent_norm: &tensor[W] RN,
@@ -848,7 +870,7 @@ fn kimi_delta_chunk[M, B, S, NK, NV, W, C, T](
     delta: &slab mut tensor[S, NV, W, W] f32,
     tape: &slab mut tensor[S, T, 2 * NV * W + NK * W] f32,
     norm_epsilon: f32, epsilon: f32, decay_lower: f32, grouped: bool, gate_function: i32,
-    slab_banks: u32) -> tensor[M, NV, W] A where T >= 0:
+    slab_banks: u32) -> tensor[M, NV, W] A where T >= 0 and BV >= NV and (BV == NV or BV == 2 * NV):
     return kimi_delta_rows(projection, beta, gate, decay, convolution, rate, time_bias,
         recurrent_norm, segments, stop, previous_bank, previous_tape, following_bank, window, delta,
         tape, norm_epsilon, epsilon, decay_lower, grouped, gate_function)
@@ -858,7 +880,7 @@ fn kimi_delta_chunk[M, B, S, NK, NV, W, C, T](
 # K o exp G and K o exp(G_last - G) and the channels' exp(G_last), and the
 # scan stages those.
 native kimi_delta_chunk for metal from "metal/kimi_delta_chunk.metal":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     params (ROWS in [32, 64, 128] default greatest where W % ROWS == 0 and ROWS <= 64 and 2 * 16 * (W + 8) * 4 + 16 * (ROWS + 8) * 4 + 2048 + W * 4 <= device.shared_bytes_per_group)
     where W % 32 == 0 and W <= 128 and W % ROWS == 0 and NV % NK == 0 and NV / NK <= 8 and 2 * 16 * (W + 8) * 4 + 16 * (ROWS + 8) * 4 + 2048 + W * 4 <= device.shared_bytes_per_group
     scratch pieces bytes ((ceil_div(M, METAL_CHUNK_PIECE) + B) * NV * (196 * W + 1024))
@@ -878,7 +900,7 @@ native kimi_delta_chunk for metal from "metal/kimi_delta_chunk.metal":
 # K o exp G and K o exp(G_last - G) and the channels' exp(G_last), and the
 # scan stages those.
 native kimi_delta_chunk for cuda from "cuda/kimi_delta_chunk.cu":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     where W % 32 == 0 and W <= 128 and W % ROWS == 0 and NV % NK == 0 and NV / NK <= 8 and NV % 4 == 0 and 3 * (164 * W + 32 * ROWS + 1536) + ROWS / 16 * 16 * 17 * 4 <= device.shared_bytes_per_group
     scratch pieces bytes ((ceil_div(M, CUDA_CHUNK_PIECE) + B) * NV * (196 * W + 1024))
     scratch mixed bytes (M * NV * W * 4)
@@ -897,7 +919,7 @@ native kimi_delta_chunk for cuda from "cuda/kimi_delta_chunk.cu":
 # Vulkan: `gated_delta_chunk`'s launches, staging W decay factors per value
 # head and row.
 native kimi_delta_chunk for vulkan from "vulkan/kimi_delta_chunk.comp":
-    static (NK, NV, W, C)
+    static (NK, NV, W, C, BV)
     params (ROWS in [4, 2] default 4, WARPS in [8, 4] default 8)
     where W % 32 == 0 and W <= 256 and W % (ROWS * WARPS) == 0 and C <= 8 and 8 * (3 * W + ROWS * WARPS + 1) * 4 <= device.shared_bytes_per_group
     scratch inputs bytes (M * ((2 * NK + NV) * W + NV + NV * W) * 4)

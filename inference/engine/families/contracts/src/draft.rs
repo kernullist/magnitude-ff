@@ -820,8 +820,14 @@ impl DraftDefinition {
                     HyperConnectionMixing::Sinkhorn {
                         epsilon,
                         norm_epsilon,
+                        form,
                         ..
                     } => {
+                        if form != crate::SinkhornForm::Softmax {
+                            return Err(DefinitionError::new(
+                                "draft hyper-connections admit softmax Sinkhorn mixing only",
+                            ));
+                        }
                         if !epsilon.is_finite()
                             || epsilon <= 0.0
                             || !norm_epsilon.is_finite()

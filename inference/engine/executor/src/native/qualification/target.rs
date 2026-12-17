@@ -736,7 +736,11 @@ impl RecurrentFixture {
         )?;
         let zeros = |element, extents: &[u64]| semantic_zeros(charges, element, extents, entry, label);
         let qkv = zeros(binding.qkv, &[channels, hidden])?;
-        let beta = zeros(binding.beta, &[value_heads, hidden])?;
+        let beta_rows = match binding.form {
+            RecurrentForm::PerChannel { beta_width, .. } => beta_width,
+            RecurrentForm::PerHead => value_heads,
+        };
+        let beta = zeros(binding.beta, &[beta_rows, hidden])?;
         let convolution = zeros(Element::f32(), &[channels, taps])?;
         let rate = zeros(Element::f32(), &[value_heads])?;
         let recurrent_norm = zeros(binding.recurrent_norm, &[w])?;
@@ -969,7 +973,7 @@ fn recurrent_kimi(
     fixture: &mut RecurrentFixture,
     label: &str,
 ) -> Result<Tensor, CatalogFailure> {
-    let RecurrentForm::PerChannel { decay_lower, gate_up, alpha_up, gate_rank, alpha_rank } = binding.form
+    let RecurrentForm::PerChannel { decay_lower, gate_up, alpha_up, gate_rank, alpha_rank, .. } = binding.form
     else {
         unreachable!("preparation gives a per-channel layer the Kimi entries")
     };
@@ -1020,7 +1024,11 @@ fn recurrent_kimi(
             .map(|expanded| expanded.value)
             .map_err(|error| qualification_dynamic("project_rows", label, error))
     };
-    let gate_input = expand(&kimi.gate_up, &projected.r1, gate_up, gate_rank)?;
+    // A full gate's segment is z itself.
+    let gate_input = match (&kimi.gate_up, gate_up) {
+        (Some(kernel), Some(element)) => expand(kernel, &projected.r1, element, gate_rank)?,
+        _ => projected.r1,
+    };
     let decay_input = expand(&kimi.alpha_up, &projected.r2, alpha_up, alpha_rank)?;
     let gated = kimi
         .step

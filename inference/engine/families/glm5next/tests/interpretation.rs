@@ -14,7 +14,7 @@ use magnitude_family_contracts::{
     HyperConnectionMixing, ImportTransform, IndexerInput, IndexerKeys, InputNorm, ModelDefinition,
     ModelFamily, Operator, OutputForm, OutputProjection, Pool, PoolNorm, QueryKeys, RecurrentDecay,
     ResidualForm, Rotary, RouteNormalization, RowPart, ScaleCodes, ScaledActivations, ScoreFunction,
-    Selection, SinkhornInput,
+    Selection, SinkhornForm, SinkhornInput,
 };
 use magnitude_family_glm5next::{Glm5NextFamily, FAMILY_ID};
 use serde_json::Value as Json;
@@ -144,6 +144,7 @@ fn the_published_fp8_file_binds_every_tensor_to_its_form() {
             epsilon: f32_value(1e-6),
             norm_epsilon: f32_value(1e-5),
             input: SinkhornInput::OwnSite,
+            form: SinkhornForm::Softmax,
         }
     );
     let ExitNorm::HyperConnectionHead(exit) = &decoder.exit.norm else {
@@ -202,13 +203,13 @@ fn the_published_fp8_file_binds_every_tensor_to_its_form() {
         unreachable!()
     };
     assert_eq!((attention.heads, attention.kv_heads, attention.width), (64, 1, 512));
-    let QueryKeys::Absorbed { weight, width } = &attention.query_keys else {
+    let QueryKeys::Absorbed { weight, width, tail: 0 } = &attention.query_keys else {
         panic!("each query head is absorbed")
     };
     assert_eq!((weight.shape.as_slice(), *width), (&[64 * 512, 256][..], 256));
     assert_eq!(attention.rotary, Rotary::None);
     assert_eq!(attention.scale, 1.0 / 16.0);
-    let OutputProjection::GroupedLowRank { groups, rank, a, b } = &attention.output else {
+    let OutputProjection::GroupedLowRank { groups, rank, a, b, gate: None } = &attention.output else {
         panic!("each head's output is projected by its own value block")
     };
     assert_eq!((*groups, *rank), (64, 256));

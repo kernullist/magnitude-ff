@@ -370,6 +370,7 @@ impl Geometry {
             query_key_value,
             convolution,
             beta,
+            beta_form: magnitude_family_contracts::BetaForm::Plain,
             decay: RecurrentDecay::PerHead {
                 alpha,
                 time_bias: weight("ssm_dt.bias", &[value_heads])?,

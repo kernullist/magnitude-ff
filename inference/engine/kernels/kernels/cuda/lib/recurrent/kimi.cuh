@@ -30,6 +30,27 @@ struct Inputs {
             SEISMIC_PTR(SEISMIC_BUFFER_DECAY), element::word_f32(SEISMIC_PARAM_DECAY_LOWER)          \
     }
 
+// Whether beta carries a write gate (BV = 2 NV, `BetaForm::WriteGate`): its
+// offsets e follow the erase logits b, and each value head's v takes
+// sigmoid(b + e) / sigmoid(b) (`write_ratio` in recurrent.seismic).
+constexpr bool WRITES = SEISMIC_DIM_BV != SEISMIC_DIM_NV;
+
+__device__ __forceinline__ float softplus(float x) { return fmaxf(x, 0.0f) + logf(1.0f + expf(-fabsf(x))); }
+
+// The factor value head `head`'s convolved v takes at `row`: 1, or the
+// write gate's ratio to the erase gate.
+__device__ __forceinline__ float value_scale_of(const Inputs &in, int row, int head) {
+    if constexpr (!WRITES) {
+        return 1.0f;
+    } else {
+        [[maybe_unused]] const seismic_words_t &seismic_words_value = *in.base.words;
+        const u64 at = static_cast<u64>(row) * SEISMIC_BETA_STRIDE_0;
+        const float erase = element::at<Act>(in.beta, at + head);
+        const float write = erase + element::at<Act>(in.beta, at + recurrent::NV + head);
+        return expf(softplus(-erase) - softplus(-write));
+    }
+}
+
 // beta = sigmoid(b) of value head `head` at `row`.
 __device__ __forceinline__ float beta_of(const Inputs &in, int row, int head) {
     [[maybe_unused]] const seismic_words_t &seismic_words_value = *in.base.words;
@@ -124,6 +145,7 @@ struct ChannelGates {
     const Inputs &in;
     __device__ static const recurrent::Inputs &base(const Inputs &in) { return in.base; }
     __device__ static float beta(const Inputs &in, int row, int head) { return beta_of(in, row, head); }
+    __device__ static float value_scale(const Inputs &in, int row, int head) { return value_scale_of(in, row, head); }
     __device__ static float rate(const Inputs &in, int head) { return rate_of(in, head); }
     __device__ static float log_decay(const Inputs &in, int row, int head, int channel) {
         return kimi::log_decay(in, row, head, channel);

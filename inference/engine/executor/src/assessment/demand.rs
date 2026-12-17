@@ -22,7 +22,7 @@ use crate::{
 use magnitude_cost_model::{
     Census, DraftCensus, DraftMethod, DraftWidthCensus, Kind, LaunchCounts, LayerCall, RoutedCall,
 };
-use magnitude_family_contracts::ModelDefinition;
+use magnitude_family_contracts::{ModelDefinition, SinkhornForm};
 use magnitude_kernels as kernels;
 use magnitude_state::{HistoryDomainLayout, KvCodec, LayerRef, ModelStateLayout};
 use seismic::measure::pricing::{Bytes, Experts, Flops, Format, HistoryRead, Layout, Work};
@@ -709,16 +709,25 @@ fn call_from_sized(
                         .row_bytes
                         .checked_add(product(elems, 4, "sinkhorn row bytes")?)
                         .ok_or_else(|| demand_error("sinkhorn row bytes overflow"))?;
-                    let normalizations = if mixing.iterations == 0 {
-                        0
-                    } else {
-                        product(2, u64::from(mixing.iterations), "sinkhorn normalizations")? - 1
+                    let flops = match binding.form {
+                        SinkhornForm::Softmax => {
+                            let normalizations = if mixing.iterations == 0 {
+                                0
+                            } else {
+                                product(2, u64::from(mixing.iterations), "sinkhorn normalizations")? - 1
+                            };
+                            product(product(normalizations, 2, "sinkhorn flops")?, ss, "sinkhorn flops")?
+                        }
+                        // `H·Z·Hᵀ` over the S - 1 chart coordinates, then the
+                        // ratio, its maximum and the comb, a few per element.
+                        SinkhornForm::HelmertChart => {
+                            let free = streams.saturating_sub(1);
+                            let chart = product(product(2, streams, "chart flops")?, free, "chart flops")?;
+                            product(chart, free + streams, "chart flops")?
+                                .checked_add(product(8, ss, "chart flops")?)
+                                .ok_or_else(|| demand_error("chart flops overflow"))?
+                        }
                     };
-                    let flops = product(
-                        product(normalizations, 2, "sinkhorn flops")?,
-                        ss,
-                        "sinkhorn flops",
-                    )?;
                     add(
                         &mut work.row_flops,
                         Flops {

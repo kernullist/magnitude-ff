@@ -3,9 +3,32 @@
 // contracts in recurrent.seismic): beta's input, the output gate's input z
 // and the decay inputs are their own operands, and each key column of a value
 // head has its own decay factor, so a tape row records W per value head.
+// Under a write gate (BV = 2 NV, `BetaForm::WriteGate`) beta's offsets e
+// follow its erase logits b, and each value head's convolved v takes
+// sigmoid(b + e) / sigmoid(b) (`write_ratio` in recurrent.seismic).
 #define RECURRENT_DECAYS RECURRENT_W
 #define RECURRENT_GATE_FIRST 0u
+#if SEISMIC_STATIC_BV != SEISMIC_STATIC_NV
+#define RECURRENT_WRITES 1
+#endif
 #include "recurrent.glsl"
+
+#if RECURRENT_WRITES
+float kimi_softplus(float x) {
+    return max(x, 0.0) + log(1.0 + exp(-abs(x)));
+}
+
+// The write gate's ratio to the erase gate of value head `head` at `row`,
+// exp(softplus(-b) - softplus(-(b + e))), which neither logit overflows.
+float recurrent_value_scale(recurrent_inputs in_, uint64_t row, uint head) {
+    const uint64_t beta = SEISMIC_PTR(SEISMIC_BUFFER_BETA);
+    const float erase = element_at(ACTIVATION_A, beta,
+        row * SEISMIC_BETA_STRIDE_0 + uint64_t(head) * SEISMIC_BETA_STRIDE_1);
+    const float write = erase + element_at(ACTIVATION_A, beta,
+        row * SEISMIC_BETA_STRIDE_0 + uint64_t(RECURRENT_NV + head) * SEISMIC_BETA_STRIDE_1);
+    return precise_exp(kimi_softplus(-erase) - kimi_softplus(-write));
+}
+#endif
 
 // The decay factor exp(log d) of key channel `channel` of value head `head`
 // at `row`, log d = decay_lower * sigmoid(-rate * (a + time_bias)), and for

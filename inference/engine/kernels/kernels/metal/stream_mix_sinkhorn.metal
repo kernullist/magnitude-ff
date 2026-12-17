@@ -20,7 +20,9 @@
 #include "lib/core/streams.h"
 
 constant constexpr uint STREAMS = uint(SEISMIC_DIM_S);
-constant constexpr uint MIXES = (2u + STREAMS) * STREAMS;
+// Whether comb forms in the Helmert chart (F = 1) rather than by Sinkhorn.
+constant constexpr bool CHART = uint(SEISMIC_DIM_F) != 0u;
+constant constexpr uint MIXES = 2u * STREAMS + (CHART ? (STREAMS - 1u) * (STREAMS - 1u) : STREAMS * STREAMS);
 // Whether the input mixes by the previous site's pre (P = 1) or this site's.
 constant constexpr bool CARRIED = uint(SEISMIC_DIM_P) != 0u;
 constant constexpr uint THREADS = 256u;
@@ -31,6 +33,40 @@ constant constexpr uint SUMS = 1u + MIXES;
 // threadgroup copy the finish launch mixes the input by.
 inline void put_own(element::Out<element::F32> own, ulong index, float value) { own.put(index, value); }
 inline void put_own(threadgroup float *own, ulong index, float value) { own[index] = value; }
+
+// The Helmert basis' entry Q[i, j] of the S x (S - 1) chart.
+inline float helmert(uint i, uint j) {
+    const float value = i <= j ? 1.0f : (i == j + 1u ? -float(j + 1u) : 0.0f);
+    return value / metal::precise::sqrt(float((j + 1u) * (j + 2u)));
+}
+
+// comb element (source, target) in the Helmert chart (F = 1,
+// `streams.seismic`) from a row's scaled mixes: I + sigmoid(scale[3])
+// (C + Q Z Q^T / rho - I), every thread forming the whole E in the same
+// order for rho, so the elements agree bit for bit (S <= 8).
+inline float chart_element(thread const float (&mixes)[MIXES], device const float *base, ulong base_stride,
+    device const float *scale, ulong scale_stride, uint source, uint target) {
+    constexpr uint N = STREAMS - 1u;
+    const float alpha = scale[2u * scale_stride];
+    float z[N * N > 0u ? N * N : 1u];
+    for (uint at = 0; at < N * N; ++at)
+        z[at] = mixes[2u * STREAMS + at] * alpha + base[ulong(2u * STREAMS + at) * base_stride];
+    float own = 0.0f, ratio = 0.0f;
+    for (uint i = 0; i < STREAMS; ++i)
+        for (uint j = 0; j < STREAMS; ++j) {
+            float value = 0.0f;
+            for (uint b = 0; b < N; ++b)
+                for (uint a = 0; a < N; ++a)
+                    value += helmert(i, a) * z[a + b * N] * helmert(j, b);
+            const float center = 0.5f / float(STREAMS) + (i == j ? 0.5f : 0.0f);
+            ratio = metal::max(ratio, -value / center);
+            if (i == source && j == target)
+                own = value;
+        }
+    const float identity = source == target ? 1.0f : 0.0f;
+    const float center = 0.5f / float(STREAMS) + 0.5f * identity;
+    return identity + functions::sigmoid(scale[3u * scale_stride]) * (center + own / (1.0f + ratio) - identity);
+}
 
 // Pre (`own`), post and the Sinkhorn comb (`joined`) of a row from its
 // reduced mixes (each already scaled by the row's inverse norm, held by
@@ -48,7 +84,26 @@ inline void publish_coefficients(thread const float (&mixes)[MIXES], threadgroup
     ulong own_stride, element::Out<element::F32> joined, ulong joined_stride, float epsilon, uint iterations) {
     const uint source = thread_index / STREAMS, target = thread_index % STREAMS;
     const bool owns = thread_index < STREAMS * STREAMS;
-    if constexpr (STREAMS * STREAMS <= 32u) {
+    if constexpr (CHART) {
+        float value = 0.0f, pre = 0.0f, post = 0.0f;
+        if (owns)
+            value = chart_element(mixes, base, base_stride, scale, scale_stride, source, target);
+        if (thread_index < STREAMS) {
+            pre = functions::sigmoid(mixes[thread_index] * scale[0] + base[ulong(thread_index) * base_stride]);
+            post = 2.0f * functions::sigmoid(mixes[STREAMS + thread_index] * scale[scale_stride]
+                + base[ulong(STREAMS + thread_index) * base_stride]);
+        }
+        // Order every owner's reads of `reduced` (which `own` may alias when
+        // !CARRIED) before writing `own`.
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (owns)
+            joined.put(ulong(STREAMS + thread_index) * joined_stride, value);
+        if (thread_index < STREAMS) {
+            put_own(own, ulong(thread_index) * own_stride, pre);
+            joined.put(ulong(thread_index) * joined_stride, post);
+        }
+        return;
+    } else if constexpr (STREAMS * STREAMS <= 32u) {
         if (thread_index >= 32u)
             return;
         const uint row_base = owns ? source * STREAMS : 0u;

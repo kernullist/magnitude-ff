@@ -1,0 +1,41 @@
+// norm_gate_rows: each row's leading N columns RMS-normalized and weighted,
+// then every column gated by sigmoid(gate) when GN == W, rounded to A. One
+// workgroup of 256 invocations per row; N and GN are uniform, so every
+// invocation reaches the reduction.
+#define KERNEL_A SEISMIC_ELEMENT_A
+#include "lib/core/activation.glsl"
+#include "lib/core/reduce.glsl"
+#include "lib/core/functions.glsl"
+
+void norm_gate_rows() {
+    const uint64_t row = uint64_t(gl_WorkGroupID.x);
+    const uint64_t width = SEISMIC_DIM_W;
+    const uint64_t normed = SEISMIC_DIM_N;
+    const bool gated = SEISMIC_DIM_GN == SEISMIC_DIM_W;
+    const float epsilon = element_word_f32(SEISMIC_PARAM_EPSILON);
+    const uint64_t rows = SEISMIC_PTR(SEISMIC_BUFFER_ROWS);
+    const uint64_t base = row * SEISMIC_ROWS_STRIDE_0;
+    float scale = 1.0;
+    if (normed > 0ul) {
+        float squares = 0.0;
+        seismic_strided(uint64_t, c, SEISMIC_THREAD, normed, gl_WorkGroupSize.x) {
+            const float v = element_at(ACTIVATION_A, rows, base + c * SEISMIC_ROWS_STRIDE_1);
+            squares = seismic_fma_rn(v, v, squares);
+        }
+        scale = inversesqrt(seismic_div_rn(reduce_group_sum(squares, 0u), float(normed)) + epsilon);
+    }
+    const Out result = SEISMIC_RESULT_0_OUT;
+    for (uint64_t c = uint64_t(SEISMIC_THREAD); c < width; c += uint64_t(gl_WorkGroupSize.x)) {
+        float value = element_at(ACTIVATION_A, rows, base + c * SEISMIC_ROWS_STRIDE_1);
+        if (c < normed) {
+            const uint64_t norm = SEISMIC_PTR(SEISMIC_BUFFER_NORM);
+            value = value * scale * element_f32_at(norm + c * SEISMIC_NORM_STRIDE_0 * 4ul);
+        }
+        if (gated) {
+            const uint64_t gate = SEISMIC_PTR(SEISMIC_BUFFER_GATE);
+            value = value * functions_output_gate(FUNCTIONS_GATE_SIGMOID,
+                element_at(ACTIVATION_A, gate, row * SEISMIC_GATE_STRIDE_0 + c * SEISMIC_GATE_STRIDE_1));
+        }
+        out_put(result, row * SEISMIC_RESULT_0_STRIDE_0 + c * SEISMIC_RESULT_0_STRIDE_1, value);
+    }
+}

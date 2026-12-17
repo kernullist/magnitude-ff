@@ -57,14 +57,41 @@ inline float beta_at(device const Storage *beta, ulong row, ulong head, constant
     return 1.0f / (1.0f + metal::exp(-input));
 }
 
+// Whether beta carries a write gate (BV = 2 NV, `BetaForm::WriteGate`): its
+// offsets e follow the erase logits b, and each value head's v takes
+// sigmoid(b + e) / sigmoid(b) (`write_ratio` in recurrent.seismic).
+constant constexpr bool WRITES = SEISMIC_DIM_BV != SEISMIC_DIM_NV;
+
+inline float softplus_of(float x) {
+    return metal::max(x, 0.0f) + metal::log(1.0f + metal::exp(-metal::abs(x)));
+}
+
+// The factor value head `head`'s convolved v takes at `row`: 1, or the write
+// gate's ratio to the erase gate, exp(softplus(-b) - softplus(-(b + e))).
+inline float value_scale_at(device const Storage *beta, ulong row, ulong head, constant ulong *seismic_words) {
+    if constexpr (!WRITES) {
+        return 1.0f;
+    } else {
+        device const Storage *item = beta + row * SEISMIC_BETA_STRIDE_0;
+        const float erase = activation::Act::load(item[head * SEISMIC_BETA_STRIDE_1]);
+        const float write = erase + activation::Act::load(item[(SEISMIC_DIM_NV + head) * SEISMIC_BETA_STRIDE_1]);
+        return metal::exp(softplus_of(-erase) - softplus_of(-write));
+    }
+}
+
 // Kimi's gates of value head `head` for `recurrent::advance_rows`: beta from
-// its own input, one decay factor per key channel.
+// its own input, one decay factor per key channel, and v scaled by the write
+// gate's ratio under one (`WRITES`).
 struct ChannelGates {
-    enum : uint { DECAYS = SEISMIC_DIM_W };
+    enum : uint { DECAYS = SEISMIC_DIM_W, WRITES = SEISMIC_DIM_BV != SEISMIC_DIM_NV ? 1u : 0u };
     device const Storage *beta_input;
     Decay decay;
     ulong head;
     float head_rate;
+
+    float value_scale(ulong row, constant ulong *seismic_words) const {
+        return value_scale_at(beta_input, row, head, seismic_words);
+    }
 
     float at(ulong row, ulong channel, thread float &beta, constant ulong *seismic_words) const {
         if (channel == 0) {

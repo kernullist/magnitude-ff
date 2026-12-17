@@ -185,6 +185,28 @@ impl Profile {
                 false,
                 false,
             ),
+            // Raon-1's pieces under NFC (KRAFTON's `tokenizer.json`; llama.cpp
+            // `raon`, krafton-ai/llama.cpp `raon-1-mini`, `llama-vocab.cpp`):
+            // CJK ideograph and kana runs; runs of other letters with their
+            // marks, joined across single spaces; digit groups of three
+            // aligned to the run's end; merges ranked and no BOS by default.
+            ("gpt2", Some("raon")) => Self {
+                normalization: Normalization::Nfc,
+                ..byte_level(
+                    &[(
+                        concat!(
+                            " ?[\u{4e00}-\u{9fa5}\u{3040}-\u{309f}\u{30a0}-\u{30ff}]+",
+                            "| ?(?:(?:(?![\u{4e00}-\u{9fa5}\u{3040}-\u{309f}\u{30a0}-\u{30ff}])\\p{L})\\p{M}*)+",
+                            "(?: (?:(?:(?![\u{4e00}-\u{9fa5}\u{3040}-\u{309f}\u{30a0}-\u{30ff}])\\p{L})\\p{M}*)+)*",
+                            "|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))",
+                            "| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+                        ),
+                        Isolated,
+                    )],
+                    false,
+                    false,
+                )
+            },
             // GPT-4o / Inkling 2 pieces: case-split letter runs with trailing contractions.
             ("gpt2", Some("llama4" | "inkling2" | "gpt-4o")) => byte_level(
                 &[(

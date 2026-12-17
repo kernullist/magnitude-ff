@@ -160,7 +160,9 @@ struct GateInput {
 // `chunk::scan`), `load_version` and `advance_rows` take: the rule's `Inputs`
 // and their gated-delta operands (`base`); `at(row, head, lane, factor)`,
 // value head `head`'s beta at `row`, setting `factor` to the decay factors of
-// lane `lane`'s CPL key columns; and `gate_input()`, z. DECAYS is 1 (the
+// lane `lane`'s CPL key columns; `value_scale(in, row, head)`, the factor
+// value head `head`'s convolved v takes at `row` (KDA's write gate, else 1);
+// and `gate_input()`, z. DECAYS is 1 (the
 // head's one decay scales every key column) or W (one per key column); a tape
 // row records DECAYS factors per value head. Gated DeltaNet's are columns of
 // the projection row (`gates`), computed once per row, and z its columns from
@@ -172,6 +174,8 @@ struct HeadGates {
     __device__ static const Inputs &base(const Inputs &in) { return in; }
     // Row `row`'s gates of value head `head`, its one decay for every column.
     __device__ static Gates row_gates(const Inputs &in, int row, int head) { return gates(in, row, head); }
+    // The factor value head `head`'s convolved v takes: Gated DeltaNet's none.
+    __device__ static float value_scale(const Inputs &, int, int) { return 1.0f; }
     __device__ __forceinline__ GateInput gate_input() const {
         [[maybe_unused]] const seismic_words_t &seismic_words_value = *in.words;
         return GateInput{in.projection, SEISMIC_PROJECTION_STRIDE_0, CH};
@@ -512,7 +516,8 @@ __device__ __forceinline__ void advance_rows(const Inputs &in, const RowGates &g
             const int r = item / BLOCK_ROWS;
             const int col = item % BLOCK_ROWS;
             const Taps taps = convolution_taps(in, slot, window_source, first + r - slot.lo);
-            shared.value[r][col] = convolved(in, taps, (2 * NK + head) * W + block_row + col);
+            shared.value[r][col] = convolved(in, taps, (2 * NK + head) * W + block_row + col) *
+                                   RowGates::value_scale(gates.in, first + r, head);
         }
         __syncthreads();
 

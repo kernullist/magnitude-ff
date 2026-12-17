@@ -92,7 +92,8 @@ pub(crate) enum RecurrentFormEntries<'a, G: GraphDraft + 'a> {
     /// projections, and the state entries.
     Kimi {
         project: G::Ranged<'a, attention_project::Entry>,
-        gate_up: G::Ranged<'a, project_rows::Entry>,
+        /// None for a full gate, whose projection segment is z.
+        gate_up: Option<G::Ranged<'a, project_rows::Entry>>,
         alpha_up: G::Ranged<'a, project_rows::Entry>,
         step: G::Binding<'a, kimi_delta_step::Entry>,
         chunk: G::Binding<'a, kimi_delta_chunk::Entry>,
@@ -135,7 +136,7 @@ impl<'a> From<&'a RecurrentKernels> for RecurrentGraphEntries<'a, NativeGraph> {
                 },
                 RecurrentFormKernels::Kimi(kimi) => RecurrentFormEntries::Kimi {
                     project: &kimi.project,
-                    gate_up: &kimi.gate_up,
+                    gate_up: kimi.gate_up.as_ref(),
                     alpha_up: &kimi.alpha_up,
                     step: &kimi.step,
                     chunk: &kimi.chunk,
@@ -162,7 +163,9 @@ enum CheckedForm {
     },
     Kimi {
         project: [(&'static str, Element); 10],
-        up: [[(&'static str, Element); 3]; 2],
+        /// The gate's up projection (none for a full gate), then the decay's.
+        gate_up: Option<[(&'static str, Element); 3]>,
+        alpha_up: [(&'static str, Element); 3],
     },
 }
 
@@ -198,9 +201,10 @@ impl CheckedRecurrentEntries {
                     ("Y", binding.activation),
                     ("IY", binding.activation),
                 ],
-                up: [gate_up, alpha_up].map(|weight| {
+                gate_up: gate_up.map(|weight| {
                     [("A", binding.activation), ("W", weight), ("Y", binding.activation)]
                 }),
+                alpha_up: [("A", binding.activation), ("W", alpha_up), ("Y", binding.activation)],
             },
         };
         Ok(Self {
@@ -228,10 +232,11 @@ impl CheckedRecurrentEntries {
                 },
                 CheckedForm::Kimi {
                     project,
-                    up: [gate_up, alpha_up],
+                    gate_up,
+                    alpha_up,
                 } => RecurrentFormEntries::Kimi {
                     project: G::bind_ranged(project),
-                    gate_up: G::bind_ranged(gate_up),
+                    gate_up: gate_up.as_ref().map(|gate_up| G::bind_ranged(gate_up)),
                     alpha_up: G::bind_ranged(alpha_up),
                     step: G::bind(&self.state),
                     chunk: G::bind(&self.state),
@@ -362,6 +367,9 @@ pub(crate) struct RecurrentBlock<D = Dim> {
     /// A Kimi Delta Attention layer's gate and decay ranks
     /// (`gated_delta::ranks`): none for Gated DeltaNet.
     pub ranks: Option<[D; 2]>,
+    /// A Kimi Delta Attention layer's beta rows (`gated_delta::beta_width`,
+    /// the `kimi_delta_*` entries' `BV`): none for Gated DeltaNet.
+    pub beta_width: Option<D>,
     pub bank: RecurrentBank<D, 3>,
 }
 
@@ -385,6 +393,7 @@ impl<D> Numbers<D> for RecurrentBlock<D> {
             convolution_width: f(self.convolution_width),
             gate_function: f(self.gate_function),
             ranks: self.ranks.map(|ranks| ranks.map(&mut *f)),
+            beta_width: self.beta_width.map(&mut *f),
             bank: self.bank.map(f),
         }
     }
@@ -424,6 +433,7 @@ pub(crate) fn split(
             convolution_width: operator.convolution_width,
             gate_function: crate::operators::code(delta.gate_function().code()),
             ranks: delta.ranks(),
+            beta_width: delta.beta_width(),
             bank,
         },
     ))
@@ -444,7 +454,7 @@ enum Projected<'a, G: GraphDraft + 'a> {
     },
     Kimi {
         project: G::Ranged<'a, attention_project::Entry>,
-        gate_up: G::Ranged<'a, project_rows::Entry>,
+        gate_up: Option<G::Ranged<'a, project_rows::Entry>>,
         alpha_up: G::Ranged<'a, project_rows::Entry>,
         step: G::Binding<'a, kimi_delta_step::Entry>,
         chunk: G::Binding<'a, kimi_delta_chunk::Entry>,
@@ -577,7 +587,13 @@ pub(crate) fn recurrent<'a, G: GraphDraft + 'a>(
         Projected::Gated { chunk, .. } => {
             graph.control_for(topology.controls, *chunk, name, &dimensions)
         }
+        // The Kimi entries read beta's width too, whatever the tables are.
         Projected::Kimi { chunk, .. } => {
+            let beta_width = block
+                .beta_width
+                .as_ref()
+                .ok_or("a per-channel layer's block has its beta rows")?;
+            let dimensions = [&dimensions[..], &[("BV", beta_width)]].concat();
             graph.control_for(topology.controls, *chunk, name, &dimensions)
         }
     };
@@ -778,11 +794,12 @@ pub(crate) fn recurrent<'a, G: GraphDraft + 'a>(
             alpha,
             beta,
         } => {
-            let (Some([gate_rank, alpha_rank]), Some(decay_lower)) =
-                (&block.ranks, &topology.decay_lower)
+            let (Some([gate_rank, alpha_rank]), Some(beta_width), Some(decay_lower)) =
+                (&block.ranks, &block.beta_width, &topology.decay_lower)
             else {
-                unreachable!("a per-channel layer's block has its ranks and decay lower bound")
+                unreachable!("a per-channel layer's block has its ranks, beta rows and decay lower bound")
             };
+            let dimensions = [&dimensions[..], &[("BV", beta_width)]].concat();
             // q | k | v, the gate's and decay's down products and beta, in A.
             let empty = qkv.weight.slice_leading(0, 0);
             let projection = graph.enqueue(
@@ -793,7 +810,7 @@ pub(crate) fn recurrent<'a, G: GraphDraft + 'a>(
                     ("Q", block.channels()),
                     ("GR", gate_rank.clone()),
                     ("K", alpha_rank.clone()),
-                    ("V", block.value_heads.clone()),
+                    ("V", beta_width.clone()),
                     ("IQ", Dim::from(0)),
                     ("IK", Dim::from(0)),
                     ("QS", qkv.operands.scale.extent.clone()),
@@ -829,9 +846,14 @@ pub(crate) fn recurrent<'a, G: GraphDraft + 'a>(
                 },
             )?;
             // The gate and decay inputs: their down products through the up
-            // projections, in A.
-            let gate_up_weight =
-                packed_weight(graph, weights, scope, WeightKind::RecurrentGateUp, ports, constants)?;
+            // projections, in A; a full gate's segment is z itself.
+            let gate_up = match gate_up {
+                Some(entry) => Some((
+                    entry,
+                    packed_weight(graph, weights, scope, WeightKind::RecurrentGateUp, ports, constants)?,
+                )),
+                None => None,
+            };
             let alpha_up_weight =
                 packed_weight(graph, weights, scope, WeightKind::RecurrentAlphaUp, ports, constants)?;
             let expand = |graph: &mut G,
@@ -859,7 +881,10 @@ pub(crate) fn recurrent<'a, G: GraphDraft + 'a>(
                     )
                     .map(|expanded| expanded.value)
             };
-            let gate_input = expand(graph, gate_up, &projection.r1, gate_rank, &gate_up_weight)?;
+            let gate_input = match &gate_up {
+                Some((entry, weight)) => expand(graph, *entry, &projection.r1, gate_rank, weight)?,
+                None => projection.r1.clone(),
+            };
             let decay_input = expand(graph, alpha_up, &projection.r2, alpha_rank, &alpha_up_weight)?;
             let decay_lower = decay_lower.f32();
             if chunked {

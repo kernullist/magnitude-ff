@@ -545,6 +545,14 @@ fn vulkan_kda_prefill_then_decode_equals_decode_alone() {
     kda_prefill_then_decode_equals_decode_alone_on(&vulkan_per_channel_entries(&device));
 }
 
+/// Raon Delta Attention's write gate (`BV == 2 * NV`): v scaled by the ratio
+/// of its write and erase gates, step and chunk.
+#[test]
+fn vulkan_write_gate_matches_the_portable_body_and_the_host_model() {
+    let Some(device) = vulkan() else { return };
+    write_gate_matches_the_portable_body_and_the_host_model_on(&vulkan_per_channel_entries(&device));
+}
+
 /// Finite F32 state exceeding half range (`2^17 > 65504`) must not overflow
 /// f16 split staging into `Inf * 0 = NaN`; the WY scan falls back cleanly to
 /// exact F32 row-sequential advance, preserving exact `0.0` outputs and `2^17`

@@ -664,6 +664,11 @@ __device__ __forceinline__ void prepare(const typename Rule::Inputs &in, u8 *pie
                 }
                 Form::store_operand(operands, t, part, column, values);
             } else {
+                if (t < n) {
+                    const float written = Rule::value_scale(in, piece.first + t, member_head(base, key_head, part - 2));
+#pragma unroll
+                    for (int c = 0; c < CPL; ++c) values[c] *= written;
+                }
                 store_f16_span<CPL>(v + t * W + column, values);
             }
         }

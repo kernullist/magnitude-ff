@@ -237,11 +237,22 @@ inline void solve_tb(threadgroup const float (&system)[RCH_PIECE][RCH_PIECE + 1]
     }
 }
 
+// The q and k channels' `convolve_run` scale: none.
+struct Unscaled {
+    enum : uint { WRITES = 0 };
+    float value_scale(ulong, constant ulong *) const { return 1.0f; }
+};
+
+// Convolves rows [first_row, first_row + row_run) of the piece's channels
+// from `channel_base + column`; unnormalized (v) rows take `scale`'s
+// `value_scale` of their row when `Scale::WRITES` (Kimi's write gate, given
+// the value head's gates).
+template <typename Scale = Unscaled>
 inline void convolve_run(device const recurrent::Storage *projection, device const float *convolution,
     device const slab::Table<activation::Act> *window, recurrent::Slot slot, long piece_first, long piece_len,
     uint first_row, uint row_run, uint channel_base, uint column, bool normalize, bool is_query,
     threadgroup float *tg_dst, uint tg_stride, uint tg_row_offset, device half *dev_hi, device half *dev_lo,
-    constant ulong *seismic_words) {
+    constant ulong *seismic_words, Scale scale = Scale()) {
     const ulong channel = ulong(channel_base) + ulong(column);
     float weights[RECURRENT_TAPS][RCH_CPL];
     RECURRENT_UNROLL for (uint c = 0; c < RCH_CPL; ++c) {
@@ -302,6 +313,12 @@ inline void convolve_run(device const recurrent::Storage *projection, device con
                 }
             }
         } else {
+            if constexpr (Scale::WRITES != 0) {
+                if (long(t) < piece_len) {
+                    const float written = scale.value_scale(ulong(piece_first + long(t)), seismic_words);
+                    RECURRENT_UNROLL for (uint c = 0; c < RCH_CPL; ++c) values[c] *= written;
+                }
+            }
             store_half_cpl(dev_hi + ulong(t) * RCH_WIDTH + column, values);
         }
     }
@@ -374,7 +391,7 @@ struct PrepareBody<Rule, 1> {
                 device half *v_dst = reinterpret_cast<device half *>(Form::record(pieces, global_piece, vh) + RECORD_V);
                 convolve_run(projection, convolution, window, slot, piece_first, piece_len, first_row, ROW_RUN,
                     (2u * RCH_KEY_HEADS + vh) * RCH_WIDTH, column, false, false, nullptr, 0u, 0u,
-                    v_dst, nullptr, seismic_words);
+                    v_dst, nullptr, seismic_words, rule.gates(vh, seismic_words));
             }
         }
 
@@ -540,7 +557,7 @@ struct PrepareBody {
                 device half *v_dst = reinterpret_cast<device half *>(Form::record(pieces, global_piece, vh) + RECORD_V);
                 convolve_run(projection, convolution, window, slot, piece_first, piece_len, first_row, ROW_RUN,
                     (2u * RCH_KEY_HEADS + vh) * RCH_WIDTH, column, false, false, nullptr, 0u, 0u,
-                    v_dst, nullptr, seismic_words);
+                    v_dst, nullptr, seismic_words, rule.gates(vh, seismic_words));
             }
         }
         if (thread_index < RCH_GROUP * RCH_PIECE) {

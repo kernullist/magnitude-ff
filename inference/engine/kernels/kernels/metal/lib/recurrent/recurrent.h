@@ -103,14 +103,18 @@ inline Gates gates(float alpha, float beta_input, float rate, float time_bias) {
 // (< DECAYS) at `row`, setting `beta` to the row's beta for channel 0.
 // DECAYS is 1 (the head's one decay scales every key column; `channel` is 0)
 // or W (one per key column); a tape row records DECAYS factors per value
-// head. Gated DeltaNet's are columns of the projection row (`gates`),
-// computed once per row.
+// head. `value_scale(row)` is the factor the head's convolved v takes at
+// `row` before the rule reads it: Kimi's write gate (`WRITES`), else 1.
+// Gated DeltaNet's are columns of the projection row (`gates`), computed once
+// per row, and its v is never scaled.
 struct HeadGates {
-    enum : uint { DECAYS = 1 };
+    enum : uint { DECAYS = 1, WRITES = 0 };
     device const Storage *projection;
     ulong alpha_column;
     float rate;
     float time_bias;
+
+    float value_scale(ulong, constant ulong *) const { return 1.0f; }
 
     float at(ulong row, ulong, thread float &beta, constant ulong *seismic_words) const {
         device const Storage *item = projection + row * SEISMIC_PROJECTION_STRIDE_0;
@@ -511,8 +515,11 @@ inline void advance_rows(Inputs inputs, RowGates gates,
         for (ulong item = threads - 1 - thread_index; item < rows * BLOCK_ROWS; item += threads) {
             const ulong i = item / BLOCK_ROWS;
             const long row = first + long(i);
-            value_block[i * V_STRIDE + item % BLOCK_ROWS] = inputs.row(row, seismic_words).at(
-                value_channel + item % BLOCK_ROWS, seismic_words);
+            float value = inputs.row(row, seismic_words).at(value_channel + item % BLOCK_ROWS, seismic_words);
+            if constexpr (RowGates::WRITES != 0) {
+                value *= gates.value_scale(ulong(row), seismic_words);
+            }
+            value_block[i * V_STRIDE + item % BLOCK_ROWS] = value;
         }
         for (ulong item = thread_index; item < rows * DECAYS; item += threads) {
             const ulong i = item / DECAYS, channel = item % DECAYS;

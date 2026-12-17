@@ -220,6 +220,41 @@ pub(crate) fn admit_transforms(
                     ));
                 }
             }
+            // Padding moves whole blocks of zero bytes, none under a grid.
+            ImportTransform::PadMatrix { columns, .. }
+                if grid(descriptor).is_some()
+                    || source.logical_group().is_some_and(|group| {
+                        !columns.is_multiple_of(group)
+                            || shape.last().is_none_or(|stored| !stored.is_multiple_of(group))
+                    }) =>
+            {
+                return Err(format!(
+                    "{:?}: {columns} padded columns are not whole blocks of {}",
+                    descriptor.name,
+                    source.name()
+                ));
+            }
+            ImportTransform::RepeatRows { .. } if grid(descriptor).is_some() => {
+                return Err(format!(
+                    "{:?}: rows under a grid of block scales are not repeated",
+                    descriptor.name
+                ));
+            }
+            ImportTransform::AbsorbedTail { tail, .. }
+                if grid(descriptor).is_some()
+                    || absorbed_tail_encoding(source).is_none()
+                    || source.logical_group().is_some_and(|group| {
+                        !tail.is_multiple_of(group)
+                            || shape.last().is_none_or(|width| !width.is_multiple_of(group))
+                    }) =>
+            {
+                return Err(format!(
+                    "{:?}: an absorbed tail of {tail} columns is built in dense or Q8_0 \
+                     storage of whole blocks, not {}",
+                    descriptor.name,
+                    source.name()
+                ));
+            }
             _ => {}
         }
         // The shape after this transform: its prefix's, which also checks
@@ -388,6 +423,42 @@ pub(crate) fn apply(
                     descriptor.name
                 ));
             }
+            ImportTransform::PadMatrix { rows, columns } => {
+                let [stored_rows, stored_columns] = shape[..] else {
+                    unreachable!("admission holds a padded weight to a matrix")
+                };
+                assert!(planes.grid.is_none(), "admission refuses padding under a grid");
+                let (count, width) = (to_usize(stored_rows)?, to_usize(stored_columns)?);
+                let row = planes.own.len().checked_div(count).unwrap_or(0);
+                let padded = row * (width + to_usize(*columns)?);
+                if row * count != planes.own.len() || !padded.is_multiple_of(width) {
+                    return Err(format!(
+                        "{:?}: {width} columns of {row} bytes do not pad by whole blocks",
+                        descriptor.name
+                    ));
+                }
+                let padded = padded / width;
+                let mut bytes = vec![0u8; padded * (count + to_usize(*rows)?)];
+                for (from, to) in planes.own.chunks_exact(row).zip(bytes.chunks_exact_mut(padded)) {
+                    to[..row].copy_from_slice(from);
+                }
+                planes.own = bytes;
+                shape = vec![stored_rows + rows, stored_columns + columns];
+            }
+            ImportTransform::RepeatRows { times } => {
+                let [stored_rows, columns] = shape[..] else {
+                    unreachable!("the definition holds repeated rows to a matrix")
+                };
+                assert!(planes.grid.is_none(), "admission refuses repeated rows under a grid");
+                planes.own = planes.own.repeat(to_usize(*times)?);
+                shape = vec![stored_rows * times, columns];
+            }
+            ImportTransform::AbsorbedTail { .. } => {
+                return Err(format!(
+                    "{:?}: an absorbed tail is built by `upload_bytes`",
+                    descriptor.name
+                ));
+            }
         }
     }
     Ok(planes.planar(&shape))
@@ -511,7 +582,20 @@ pub(crate) fn upload_bytes(
         .map(|part| part.read().map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
     let (descriptor, source, upload) = (&plan.descriptor, plan.source, plan.upload);
-    let transformed = apply(descriptor, shape, bytes, grid.as_deref(), &parts)?;
+    let transformed = match descriptor.transforms.split_last() {
+        // The last transform (`admit_transforms`), after the others.
+        Some((ImportTransform::AbsorbedTail { latent, tail, keys }, prefix)) => {
+            let before = WeightDescriptor {
+                transforms: prefix.to_vec(),
+                ..descriptor.clone()
+            };
+            let matrix = before.transformed_shape(shape).map_err(|error| error.to_string())?;
+            let bytes = apply(&before, shape, bytes, grid.as_deref(), &parts)?;
+            absorbed_tail(source, &matrix, &bytes, [*latent, *tail, *keys])
+                .map_err(|error| format!("{:?}: {error}", descriptor.name))?
+        }
+        _ => apply(descriptor, shape, bytes, grid.as_deref(), &parts)?,
+    };
     if upload == source {
         return Ok(transformed);
     }
@@ -783,6 +867,84 @@ pub(crate) fn scaled_activations(descriptor: &WeightDescriptor) -> ScaledActivat
 
 /// How a tensor's rows divide into matrices, which its row transforms
 /// address.
+/// How [`ImportTransform::AbsorbedTail`] writes its blocks in `source`:
+/// the bytes of `columns` values, and a row of `columns` values that is 1
+/// at `one` and 0 elsewhere. `None` for an encoding it does not build.
+fn absorbed_tail_encoding(source: Element) -> Option<TailEncoding> {
+    match source.dtype() {
+        Some(seismic::DType::F32) => Some(TailEncoding::Dense(0x3f80_0000u32.to_le_bytes().to_vec())),
+        Some(seismic::DType::F16) => Some(TailEncoding::Dense(0x3c00u16.to_le_bytes().to_vec())),
+        Some(seismic::DType::BF16) => Some(TailEncoding::Dense(0x3f80u16.to_le_bytes().to_vec())),
+        Some(_) => None,
+        None => (source.name() == "gguf_q8_0").then_some(TailEncoding::Q8_0),
+    }
+}
+
+enum TailEncoding {
+    /// A dense element, its bytes of 1.0.
+    Dense(Vec<u8>),
+    /// GGUF Q8_0: blocks of an F16 scale and 32 i8 codes.
+    Q8_0,
+}
+
+impl TailEncoding {
+    const Q8_0_BLOCK: usize = 34;
+
+    fn bytes(&self, columns: usize) -> usize {
+        match self {
+            Self::Dense(one) => one.len() * columns,
+            Self::Q8_0 => columns / 32 * Self::Q8_0_BLOCK,
+        }
+    }
+
+    /// Writes the unit row with its 1 at `one` into the zeroed `row`.
+    fn unit(&self, row: &mut [u8], one: usize) {
+        match self {
+            Self::Dense(bytes) => row[one * bytes.len()..][..bytes.len()].copy_from_slice(bytes),
+            // Scale 1.0 and code 1 in the block holding `one`; every other
+            // block keeps scale 0.
+            Self::Q8_0 => {
+                let block = &mut row[one / 32 * Self::Q8_0_BLOCK..][..Self::Q8_0_BLOCK];
+                block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+                block[2 + one % 32] = 1;
+            }
+        }
+    }
+}
+
+/// [`ImportTransform::AbsorbedTail`] over the `[rows, width]` matrix
+/// `bytes` in `source` (admitted by [`admit_transforms`]).
+fn absorbed_tail(
+    source: Element,
+    matrix: &[u64],
+    bytes: &[u8],
+    [latent, tail, keys]: [u64; 3],
+) -> Result<Vec<u8>, String> {
+    let encoding = absorbed_tail_encoding(source)
+        .ok_or_else(|| format!("no absorbed tail is built in {}", source.name()))?;
+    let [rows, width] = matrix[..] else {
+        return Err(format!("{matrix:?} is no matrix"));
+    };
+    let [rows, width, latent, tail, keys] =
+        [rows, width, latent, tail, keys].map(to_usize).map(Result::unwrap_or_default);
+    let (row, tail_bytes) = (encoding.bytes(width), encoding.bytes(tail));
+    if row * rows != bytes.len() || latent == 0 || !rows.is_multiple_of(latent) {
+        return Err(format!("{} bytes are not {rows} rows of {width} values", bytes.len()));
+    }
+    let out_row = row + tail_bytes;
+    let mut out = vec![0u8; rows / latent * keys * out_row];
+    for (head, block) in bytes.chunks_exact(row * latent).enumerate() {
+        let target = &mut out[head * keys * out_row..][..keys * out_row];
+        for (from, to) in block.chunks_exact(row).zip(target.chunks_exact_mut(out_row)) {
+            to[..row].copy_from_slice(from);
+        }
+        for column in 0..tail {
+            encoding.unit(&mut target[(latent + column) * out_row + row..][..tail_bytes], column);
+        }
+    }
+    Ok(out)
+}
+
 struct RowLayout {
     /// Matrices of a stack (1 for a matrix or vector).
     matrices: usize,
@@ -906,6 +1068,75 @@ mod tests {
             shape: shape.to_vec(),
             transforms,
         }
+    }
+
+    /// Raon-1's MLA padding: zero columns after each row and zero rows
+    /// after the matrix, whole blocks of a block encoding only.
+    #[test]
+    fn pad_matrix_appends_zero_columns_and_rows() {
+        let weight = descriptor(&[3, 3], vec![ImportTransform::PadMatrix { rows: 1, columns: 1 }]);
+        assert_eq!(admit(&weight, &[2, 2], Element::f32()).unwrap(), vec![3, 3]);
+        let out = apply(&weight, &[2, 2], f32s(&[1.0, 2.0, 3.0, 4.0]), None, &[]).unwrap();
+        assert_eq!(out, f32s(&[1.0, 2.0, 0.0, 3.0, 4.0, 0.0, 0.0, 0.0, 0.0]));
+        let q8 = Element::named("gguf_q8_0").unwrap();
+        let blocks = descriptor(&[2, 96], vec![ImportTransform::PadMatrix { rows: 0, columns: 32 }]);
+        admit(&blocks, &[2, 64], q8).unwrap();
+        let ragged = descriptor(&[2, 80], vec![ImportTransform::PadMatrix { rows: 0, columns: 16 }]);
+        assert!(admit(&ragged, &[2, 64], q8).is_err());
+        let codes: Vec<u8> = (0..2 * 2 * 34).map(|byte| byte as u8).collect();
+        let out = apply(&blocks, &[2, 64], codes.clone(), None, &[]).unwrap();
+        assert_eq!(out.len(), 2 * 3 * 34);
+        assert_eq!(&out[..68], &codes[..68]);
+        assert!(out[68..102].iter().all(|&byte| byte == 0));
+        assert_eq!(&out[102..170], &codes[68..]);
+    }
+
+    /// The padded matrix stacks whole: every copy holds its padding.
+    #[test]
+    fn repeat_rows_stacks_the_matrix_after_its_padding() {
+        let weight = descriptor(
+            &[6, 2],
+            vec![ImportTransform::PadMatrix { rows: 1, columns: 0 }, ImportTransform::RepeatRows { times: 2 }],
+        );
+        assert_eq!(admit(&weight, &[2, 2], Element::f32()).unwrap(), vec![6, 2]);
+        let out = apply(&weight, &[2, 2], f32s(&[1.0, 2.0, 3.0, 4.0]), None, &[]).unwrap();
+        let once = [1.0, 2.0, 3.0, 4.0, 0.0, 0.0];
+        assert_eq!(out, f32s(&[once, once].concat()));
+    }
+
+    /// Each head's `[latent, width]` block becomes `[keys, width + tail]`:
+    /// its rows, then the identity over the tail columns, then zeros.
+    #[test]
+    fn absorbed_tail_passes_the_query_tail_through_an_identity() {
+        let source = Element::f32();
+        let weight = descriptor(
+            &[2 * 4, 3],
+            vec![ImportTransform::AbsorbedTail { latent: 2, tail: 1, keys: 4 }],
+        );
+        assert_eq!(admit(&weight, &[4, 2], source).unwrap(), vec![8, 3]);
+        let out = absorbed_tail(source, &[4, 2], &f32s(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), [2, 1, 4])
+            .unwrap();
+        #[rustfmt::skip]
+        let expected = f32s(&[
+            1.0, 2.0, 0.0,  3.0, 4.0, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0, 0.0,
+            5.0, 6.0, 0.0,  7.0, 8.0, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0, 0.0,
+        ]);
+        assert_eq!(out, expected);
+        // Q8_0: a 32-column tail is one block of scale 1.0 and unit codes.
+        let q8 = Element::named("gguf_q8_0").unwrap();
+        let blocks = descriptor(
+            &[64, 64],
+            vec![ImportTransform::AbsorbedTail { latent: 32, tail: 32, keys: 64 }],
+        );
+        admit(&blocks, &[32, 32], q8).unwrap();
+        let codes = vec![7u8; 32 * 34];
+        let out = absorbed_tail(q8, &[32, 32], &codes, [32, 32, 64]).unwrap();
+        assert_eq!(out.len(), 64 * 2 * 34);
+        assert_eq!(&out[..34], &codes[..34]);
+        assert!(out[34..68].iter().all(|&byte| byte == 0));
+        let unit = &out[(32 + 5) * 68 + 34..][..34];
+        assert_eq!(&unit[..2], &0x3c00u16.to_le_bytes());
+        assert!(unit[2..].iter().enumerate().all(|(at, &code)| code == u8::from(at == 5)));
     }
 
     fn f32s(values: &[f32]) -> Vec<u8> {
