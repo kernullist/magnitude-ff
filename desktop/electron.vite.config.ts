@@ -37,15 +37,22 @@ const encodedDistribution = process.env[DESKTOP_DISTRIBUTION_VARIABLE];
 const distribution = encodedDistribution === undefined
   ? developmentDesktopDistribution
   : Schema.decodeUnknownSync(DesktopDistributionJson)(encodedDistribution);
-const updateConfiguration = acceptanceConfig ? {
-  ...JSON.parse(readFileSync(acceptanceConfig, "utf8")), acceptance: true,
-} : {
+const hostedUpdates = {
   origin: "https://magnitude.dev",
   keyId: "magnitude-2026-01",
   publicKey: readFileSync(resolve(__dirname, "../packages/release/resources/distribution/magnitude-2026-01.pub.pem"), "utf8"),
   acceptance: false,
   ...Option.match(distribution.windowsPublisher, { onNone: () => ({}), onSome: (windowsPublisher) => ({ windowsPublisher }) }),
 };
+const updateChannel = process.env.MAGNITUDE_UPDATE_CHANNEL ?? "off";
+if (updateChannel !== "off" && updateChannel !== "hosted") {
+  throw new Error(`MAGNITUDE_UPDATE_CHANNEL must be "off" or "hosted", not ${JSON.stringify(updateChannel)}.`);
+}
+const acceptanceUpdates = acceptanceConfig ? { ...JSON.parse(readFileSync(acceptanceConfig, "utf8")), acceptance: true } : undefined;
+// Releases of this fork carry no update channel: Magnitude's hosted releases would replace the fork's
+// own build, so a build updates only when it opts into them with MAGNITUDE_UPDATE_CHANNEL=hosted.
+const updateConfiguration = acceptanceUpdates ?? (updateChannel === "hosted" ? hostedUpdates : { updates: "Off" });
+const updateTrust = acceptanceUpdates ?? hostedUpdates;
 
 export default defineConfig({
   main: {
@@ -61,7 +68,7 @@ export default defineConfig({
       name: "installed-update-trust",
       generateBundle() {
         this.emitFile({ type: "asset", fileName: "update-configuration.json", source: JSON.stringify(updateConfiguration) });
-        this.emitFile({ type: "asset", fileName: "update-trust.json", source: JSON.stringify({ keyId: updateConfiguration.keyId, publicKey: updateConfiguration.publicKey }) });
+        this.emitFile({ type: "asset", fileName: "update-trust.json", source: JSON.stringify({ keyId: updateTrust.keyId, publicKey: updateTrust.publicKey }) });
       },
     }],
     build: {

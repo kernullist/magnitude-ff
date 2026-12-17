@@ -7,7 +7,7 @@ import { ApplicationUpdateFailed } from "./application-update"
 import { hostedUpdateSource } from "./hosted-update-source"
 import { makeUpdateIdentity } from "./update-identity"
 import { readLinuxUpdateMetadata } from "./update-metadata"
-import { readInstalledUpdateConfiguration } from "./update-configuration"
+import { ApplicationUpdatesNotInThisBuild, readInstalledUpdateConfiguration } from "./update-configuration"
 import type { InstallationLayout } from "../desktop-native/application-bootstrap"
 
 /** Construction is observational. Source acquisition belongs after application or maintenance admission. */
@@ -51,4 +51,5 @@ export const makeInstalledUpdatePreparation = (options: {
         Effect.provideService(PreparedUpdateStore, store))
   }).pipe(Effect.mapError(() => new ApplicationUpdateFailed({ message: "Application update preparation could not be initialized." })))
   return { configuration, store, preferences, makeSource }
-}).pipe(Effect.mapError(() => new ApplicationUpdateFailed({ message: "The installed application update configuration could not be initialized." })))
+}).pipe(Effect.mapError(error => new ApplicationUpdateFailed({ message: error instanceof ApplicationUpdatesNotInThisBuild ? error.message
+  : "The installed application update configuration could not be initialized." })))

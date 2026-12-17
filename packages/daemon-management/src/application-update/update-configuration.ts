@@ -11,12 +11,23 @@ export const ApplicationUpdateConfiguration = Schema.Struct({
   windowsPublisher: Schema.optionalWith(Schema.NonEmptyString, { as: "Option", exact: true }),
 }).pipe(Schema.filter(config => !config.acceptance || config.origin !== "https://magnitude.dev"))
 
+/** A build distributed without an update channel: it never checks for, downloads or installs a release. */
+export const ApplicationUpdatesOff = Schema.Struct({ updates: Schema.Literal("Off") })
+
+/** The application's update channel, as compiled into the build: hosted releases, or none. */
+export const ApplicationUpdateChannel = Schema.Union(ApplicationUpdateConfiguration, ApplicationUpdatesOff)
+
+export class ApplicationUpdatesNotInThisBuild extends Schema.TaggedError<ApplicationUpdatesNotInThisBuild>()("ApplicationUpdatesNotInThisBuild", {}) {
+  override get message() { return "This build does not update itself. Install a newer release to update it." }
+}
+
 /** Trust is an application build input; release offers and runtime environment cannot supply it. */
-export const decodeApplicationUpdateConfiguration = (input: unknown) => Schema.decodeUnknown(ApplicationUpdateConfiguration)(input, { onExcessProperty: "error" }).pipe(
-  Effect.flatMap(config => decodePublisherPublicKey(config.publicKey).pipe(Effect.map(key => ({
-    ...config, trustedPublishers: new Map([[config.keyId, key]]),
-  })))),
-)
+export const decodeApplicationUpdateConfiguration = (input: unknown) => Effect.gen(function* () {
+  const channel = yield* Schema.decodeUnknown(ApplicationUpdateChannel)(input, { onExcessProperty: "error" })
+  if ("updates" in channel) return yield* new ApplicationUpdatesNotInThisBuild()
+  const key = yield* decodePublisherPublicKey(channel.publicKey)
+  return { ...channel, trustedPublishers: new Map([[channel.keyId, key]]) }
+})
 
 export const readInstalledUpdateConfiguration = (resources: string) => Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -26,7 +37,7 @@ export const readInstalledUpdateConfiguration = (resources: string) => Effect.ge
   const text = yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(content))
   const input = yield* Schema.decodeUnknown(Schema.parseJson(Schema.Unknown))(text)
   return yield* decodeApplicationUpdateConfiguration(input)
-}).pipe(Effect.mapError(() => new InstalledUpdateConfigurationFailed()))
+}).pipe(Effect.mapError(error => error instanceof ApplicationUpdatesNotInThisBuild ? error : new InstalledUpdateConfigurationFailed()))
 export class InstalledUpdateConfigurationFailed extends Schema.TaggedError<InstalledUpdateConfigurationFailed>()("InstalledUpdateConfigurationFailed", {}) {
   override get message() { return "The installed application update configuration could not be read. Reinstall Magnitude." }
 }

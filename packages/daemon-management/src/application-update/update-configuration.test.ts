@@ -31,6 +31,16 @@ describe("installed update configuration", () => {
   it("allows a separately built acceptance endpoint", async () => {
     expect((await Effect.runPromise(decodeApplicationUpdateConfiguration({ ...config, acceptance: true, origin: "http://127.0.0.1:8765" }))).acceptance).toBe(true)
   })
+  it("reports a build without an update channel as having no updates, not as a broken installation", async () => {
+    expect((await Effect.runPromise(decodeApplicationUpdateConfiguration({ updates: "Off" }).pipe(Effect.flip)))._tag).toBe("ApplicationUpdatesNotInThisBuild")
+    expect(await Effect.runPromise(decodeApplicationUpdateConfiguration({ updates: "Off", origin: "https://magnitude.dev" }).pipe(Effect.flip, Effect.map(error => error._tag))))
+      .not.toBe("ApplicationUpdatesNotInThisBuild")
+    const root = await mkdtemp(join(tmpdir(), "magnitude-update-off-"))
+    try {
+      await writeFile(join(root, "update-configuration.json"), JSON.stringify({ updates: "Off" }))
+      expect((await Effect.runPromise(read(root).pipe(Effect.flip)))._tag).toBe("ApplicationUpdatesNotInThisBuild")
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
   it("reads packaged configuration without creating other files and rejects corrupt or oversized contents", async () => {
     const root = await mkdtemp(join(tmpdir(), "magnitude-update-config-"))
     try {

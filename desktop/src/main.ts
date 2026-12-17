@@ -189,9 +189,12 @@ const program = Effect.scoped(Effect.gen(function* () {
     await proxyConfigured
     return netFetch(input, init)
   }) as typeof globalThis.fetch)
-  const updateConfiguration = yield* readUpdateConfiguration.pipe(Effect.option)
+  const updateChannel = yield* readUpdateConfiguration.pipe(Effect.either)
+  const updateConfiguration = Either.getRight(updateChannel)
   let startupFailure: Effect.Effect<void> = Effect.void
-  const updates = Option.isNone(updateConfiguration) ? unavailableApplicationUpdate("SetupFailed", "Application update configuration is invalid.")
+  const updates = Either.isLeft(updateChannel) && updateChannel.left._tag === "ApplicationUpdatesNotInThisBuild"
+    ? unavailableApplicationUpdate("NotInThisBuild", updateChannel.left.message)
+    : Option.isNone(updateConfiguration) ? unavailableApplicationUpdate("SetupFailed", "Application update configuration is invalid.")
     : isolatedProfile && !updateConfiguration.value.acceptance ? unavailableApplicationUpdate("NotInThisBuild", "Application updates are available in the installed Magnitude app.")
     : !app.isPackaged ? unavailableApplicationUpdate("NotInThisBuild", "Application update recovery is unavailable in this build.")
     : macInstallationLease._tag === "ReadOnly" ? unavailableApplicationUpdate("NotInThisBuild", macReadOnlyUpdateMessage(macInstallationLease.reason))

@@ -1,6 +1,6 @@
 import { Command, CommandExecutor, FileSystem } from "@effect/platform"
 import { BunContext } from "@effect/platform-bun"
-import { Clock, Context, Duration, Effect, Layer, Option, Ref, Schema, Stream } from "effect"
+import { Clock, Context, Duration, Effect, Either, Layer, Option, Ref, Schema, Stream } from "effect"
 import { dirname, join } from "node:path"
 import { release } from "node:os"
 import type { UpdateOwner } from "@magnitudedev/release/hosted-update"
@@ -43,6 +43,8 @@ const preparation = (runtime: Extract<ApplicationRuntime, { _tag: "Installed" }>
 /** Acquired by the headless owner after native admission, before it starts service work. */
 export const initializeServeUpdates = (runtime: ApplicationRuntime, profile: ApplicationProfile, addon: string, owner: UpdateOwner) => Effect.gen(function* () {
   if (runtime._tag === "Development") return unavailableApplicationUpdate("NotInThisBuild", "Application updates require an installed Magnitude application.")
+  const channel = yield* readInstalledUpdateConfiguration(runtime.resourcesDirectory).pipe(Effect.either)
+  if (Either.isLeft(channel) && channel.left._tag === "ApplicationUpdatesNotInThisBuild") return unavailableApplicationUpdate("NotInThisBuild", channel.left.message)
   const privateFiles = (process.platform === "win32" ? windowsPrivateFilePermissions(addon) : unixPrivateFilePermissions).pipe(Layer.provideMerge(BunContext.layer))
   return yield* Effect.gen(function* () {
     if (process.platform === "win32") yield* recoverWindowsUpdateDirectory(addon, profile.dataDirectory)
