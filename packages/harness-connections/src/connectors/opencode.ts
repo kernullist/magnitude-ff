@@ -2,7 +2,7 @@ import { Effect, Option } from "effect"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { HarnessConnectionSpec } from "../contract"
-import { isExecutableFile } from "../executable"
+import { isExecutableFile } from "@magnitudedev/utils/process"
 import type { HarnessConnectionPaths } from "../paths"
 import { modelInput, modelMaxTokens } from "../model-fields"
 import {

@@ -14,7 +14,8 @@ import { isDeepStrictEqual } from "node:util"
 import { parseDocument } from "yaml"
 import { writeFileAtomic } from "./configuration-file"
 import * as Command from "@effect/platform/Command"
-import { findExecutable, harnessCommand } from "./executable"
+import { findExecutable } from "@magnitudedev/utils/process"
+import { harnessCommand } from "./executable"
 import type { HarnessConnector } from "./contract"
 
 export const OPENAI_BASE_URL = new URL("v1", MAGNITUDE_INFERENCE_BASE_URL).href.replace(/\/$/, "")

@@ -116,6 +116,20 @@ describe("application bootstrap selection", () => {
     expect(applicationServiceCommand({ ...options, environment: { MAGNITUDE_ICN_PATH: "/external/engine" } }).environment.MAGNITUDE_ICN_PATH).toBe("/external/engine")
   })
 
+  it("resolves development Bun on the child's Windows Path, since the Windows spawner takes only an absolute executable", async () => {
+    const tools = await mkdtemp(join(tmpdir(), "magnitude-bun-"))
+    try {
+      await writeFile(join(tools, "bun.exe"), "")
+      const runtime: ApplicationRuntime = { _tag: "Development", repository: "C:\\work\\magnitude" }
+      const profile = resolveApplicationProfile({ runtime, home: "C:\\Users\\Alice", platform: "win32", acceptance: false, environment: {} })
+      const options = { output: "DiagnosticTail" as const, runtime, profile, platform: "win32", architecture: "x64" }
+      expect(applicationServiceCommand({ ...options, environment: { Path: tools, PATHEXT: ".exe" } }).executable).toBe(join(tools, "bun.exe"))
+      expect(applicationServiceCommand({ ...options, environment: { Path: tools, MAGNITUDE_BUN_PATH: "C:\\pinned\\bun.exe" } }).executable).toBe("C:\\pinned\\bun.exe")
+    } finally {
+      await rm(tools, { recursive: true, force: true })
+    }
+  })
+
   it("preserves loopback addresses in NO_PROXY whenever a proxy variable is configured", () => {
     const profile = resolveApplicationProfile({ runtime: installed, home: "/home/user", platform: "darwin", acceptance: false, environment: {} })
     const command = applicationServiceCommand({

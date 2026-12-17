@@ -3,6 +3,7 @@ import { FileSystem } from "@effect/platform"
 import { posix, win32 } from "node:path"
 import { MAGNITUDE_RPC_VERSION } from "@magnitudedev/sdk"
 import { resolveServicePort } from "@magnitudedev/storage"
+import { findExecutableInEnvironment } from "@magnitudedev/utils/process"
 import { mergeWindowsEnvironment, nativeWindowsJobOwnerLayer, nativeWindowsPrivatePipesLayer } from "@magnitudedev/utils/windows-native"
 import { makeUnixOwnedChildSpawner, OwnedChildSpawner, OwnedChildSpawnFailed, type OwnedChildCommand } from "./owned-child"
 import { makeWindowsOwnedChildSpawner } from "./windows-owned-child"
@@ -95,7 +96,8 @@ export const applicationServiceCommand = (options: {
     logFile: Option.some(path.join(profile.dataDirectory, "logs", "service.log")),
     executable: runtime._tag === "Installed"
       ? path.join(runtime.resourcesDirectory, platform === "win32" ? "magnitude-service.exe" : "magnitude-service")
-      : environment.MAGNITUDE_BUN_PATH ?? "bun",
+      // The Windows spawner takes only an absolute executable, so development resolves Bun on the child's PATH.
+      : environment.MAGNITUDE_BUN_PATH ?? findExecutableInEnvironment("bun", mergedEnvironment, platform) ?? "bun",
     arguments: [...(runtime._tag === "Installed" ? [] : ["--use-system-ca", path.join(runtime.repository, "packages/acn/src/binary.ts")]),
       "serve", "--data-dir", profile.dataDirectory, "--port", String(profile.port)],
     environment: ensureLoopbackNoProxy(mergedEnvironment, platform),

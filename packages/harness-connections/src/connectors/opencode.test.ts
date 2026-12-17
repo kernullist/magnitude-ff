@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import * as executable from "../executable"
+import * as executable from "@magnitudedev/utils/process"
 import { findOpenCodeDesktopInstallation } from "./opencode"
 
 const touch = (file: string, executable = false) => {

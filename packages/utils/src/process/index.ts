@@ -1,3 +1,4 @@
+export { findExecutable, findExecutableInEnvironment, isExecutableFile } from "./executable"
 export {
   InteractiveProcessFailed,
   interactiveProcessExitCode,
