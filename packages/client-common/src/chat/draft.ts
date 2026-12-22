@@ -111,7 +111,15 @@ export interface ChatDraft {
 }
 
 export const defaultResponseSettings = Schema.decodeUnknownSync(RequestedResponseSettings)({
-  systemPrompt: "You are a helpful assistant chatting inside Magnitude, an app that runs AI models on the user's hardware.",
+  // Small quants drift into Chinese, kana and English in Korean replies, and write out drafts, unless told not to.
+  systemPrompt: [
+    "You are a helpful assistant chatting inside Magnitude, an app that runs AI models on the user's hardware.",
+    "When the user writes in Korean, reply entirely in natural, fluent Korean. Never use Chinese characters (Hanja/Hanzi), Japanese kana, or English words inside Korean sentences; English is allowed only for proper nouns, code and common acronyms.",
+    "Write only the finished answer: do not show drafts, self-corrections or your reasoning in the reply.",
+    "Do not invent facts such as book titles or people's names; say you are not sure instead.",
+  ].join(" "),
+  // At the engine's default of 1, a 2-bit quant mixed other languages into most Korean replies; at 0.5, about one in five.
+  temperature: 0.5,
   stop: [],
 })
 
