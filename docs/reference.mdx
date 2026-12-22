@@ -39,6 +39,7 @@ Assessment and downloads run in the background. Use status commands to check pro
 | `memory reset` | Return every RAM and VRAM limit to automatic. |
 | `models list` | List the models on this computer with their quant, size, speed, context, source and status, and assessment progress. `--all` adds models that can't run and hidden ones. |
 | `models recommend` | Show the models recommended for this computer, each at the quant chosen for it with its ladder of quants; a limit of 10 by default. |
+| `models setup` | Download the best model for this computer, load it, and wait until it is ready. `--country US` considers only models from developers in one country. |
 | `models search <query>` | Search Hugging Face, with each result's base model and how its recommended quant runs here. |
 | `models show <model>` | For a model ID, Hugging Face link or `owner/repo[:QUANT]`, show every quant with its size, speed, context and placement, and for the chosen quant where its bytes go and its speed at each context depth. |
 | `models pull <model>` | Download or update a model by ID, or add one from Hugging Face by link or `owner/repo[:QUANT]`. |

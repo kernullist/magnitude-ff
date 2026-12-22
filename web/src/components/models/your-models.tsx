@@ -247,6 +247,26 @@ export function Hidden({ models, onUnhide }: { models: readonly OwnedModel[]; on
   </div>
 }
 
+/** Offers the model Magnitude recommends for this computer, downloaded and loaded in one step. */
+export function BestModelCard({ onChoose }: { onChoose: () => void }) {
+  return (
+    <div className={cn(cardClass, "mt-5 flex flex-wrap items-center justify-between gap-4 px-5 py-4")}>
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
+          Best model for this computer
+        </p>
+        <p className="text-xs text-slate-500">
+          Recommended for your GPU memory, RAM, and free disk space — downloaded and loaded for you
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onChoose}>
+        See recommendation
+        <ArrowRightIcon aria-hidden="true" />
+      </Button>
+    </div>
+  )
+}
+
 /** Calm bottom-of-page kick-out card on Your models leading users directly to Explore on Hugging Face. */
 export function ExploreKickoutCard({ onExplore }: { onExplore: () => void }) {
   return (

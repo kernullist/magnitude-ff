@@ -33,7 +33,8 @@ Model and connection commands use a running service and never start one.
   machines, `magnitude devices list` and `magnitude devices set <auto | device-numbers...>` inspect
   and control which devices local inference pools.
 - `magnitude models recommend` lists the models that run well on this computer, and
-  `magnitude models pull <model-id>` downloads one. See `magnitude docs recommendations` and
+  `magnitude models pull <model-id>` downloads one. `magnitude models setup` downloads and loads the
+  best one in one step, which can fetch tens of gigabytes: ask the user first. See `magnitude docs recommendations` and
   `magnitude docs custom-models` for any other model from Hugging Face.
 - `magnitude connections connect <harness>` connects an agent on this computer, with
   `--set-model <model-id>` to choose its model. The desktop app's Connect does the same; in a

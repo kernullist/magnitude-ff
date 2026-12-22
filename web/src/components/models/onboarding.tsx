@@ -85,6 +85,8 @@ export interface OnboardingProps {
   readonly setUsOnly: (value: boolean) => void
   readonly owned: ReadonlySet<string>
   readonly storage?: ReactNode
+  /** Opened again from Models, rather than on first run. */
+  readonly reopened?: boolean
   readonly onDownload: (model: OfferedModel, quant: QuantView) => void
   readonly onUse: (quant: QuantView) => void
   readonly onUseExisting?: () => void
@@ -92,7 +94,7 @@ export interface OnboardingProps {
   readonly onFinish: () => void
 }
 
-/** Inner modal layout for first-run onboarding: header exits, MachineCard, ranked 1·2·3 hero pick, and single-purpose footer. */
+/** Inner modal layout for choosing a model, on first run or reopened: header exits, MachineCard, ranked 1·2·3 hero pick, and single-purpose footer. */
 export function OnboardingSurface({
   machine,
   gpuPicker,
@@ -105,6 +107,7 @@ export function OnboardingSurface({
   setUsOnly,
   owned,
   storage,
+  reopened = false,
   onDownload,
   onUse,
   onUseExisting,
@@ -114,6 +117,7 @@ export function OnboardingSurface({
   inDialog = false,
 }: OnboardingProps & { readonly bodyRef?: React.RefObject<HTMLDivElement | null>; readonly inDialog?: boolean }) {
   const measuring = preparation !== null
+  const title = reopened ? "Best model for this computer" : "Start with a model"
   const selection = useRecommendedSelection(recommendations, owned)
   const activeEntry = recommendations.find(entry => entry.model.key === selection.selected) ?? recommendations[0]
   const picked = activeEntry?.model
@@ -137,10 +141,12 @@ export function OnboardingSurface({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-750">
         <div className="min-w-0">
           {inDialog
-            ? <DialogTitle className="font-heading text-lg font-semibold">Start with a model</DialogTitle>
-            : <h1 className="font-heading text-lg font-semibold">Start with a model</h1>}
+            ? <DialogTitle className="font-heading text-lg font-semibold">{title}</DialogTitle>
+            : <h1 className="font-heading text-lg font-semibold">{title}</h1>}
           <p className="mt-0.5 text-xs text-slate-500">
-            You can switch models or add more anytime in Models
+            {reopened
+              ? "Magnitude downloads your choice, then loads it and opens Chat"
+              : "You can switch models or add more anytime in Models"}
           </p>
         </div>
 
@@ -170,7 +176,7 @@ export function OnboardingSurface({
             onClick={onFinish}
             className="cursor-pointer font-medium text-slate-400 transition-colors hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-500 dark:hover:text-slate-200"
           >
-            Skip
+            {reopened ? "Close" : "Skip"}
           </button>
         </div>
       </div>
@@ -314,7 +320,7 @@ export function OnboardingSurface({
     </>
 }
 
-/** First run, in a modal over the app: one clean hero pick with inline 1·2·3 switcher and clear header exits. */
+/** Choosing a model, in a modal over the app: one clean hero pick with inline 1·2·3 switcher and clear header exits. */
 export function Onboarding(props: OnboardingProps) {
   const body = useRef<HTMLDivElement>(null)
   return <Dialog open onOpenChange={open => { if (!open) props.onFinish() }} disablePointerDismissal>

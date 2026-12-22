@@ -56,7 +56,7 @@ describe("headless CLI entrypoint", () => {
   })
   it.each([
     ["hardware"],
-    ["models", "list"], ["models", "recommend"], ["models", "families"],
+    ["models", "list"], ["models", "recommend"], ["models", "setup"], ["models", "families"],
     ["models", "show", "test:gguf:q4"], ["models", "pull", "test:gguf:q4"],
     ["models", "cancel", "test:gguf:q4"], ["models", "rm", "test:gguf:q4"],
     ["models", "load", "test:gguf:q4"], ["models", "stop"],

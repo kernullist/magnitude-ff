@@ -220,6 +220,43 @@ describe("host actions", () => {
     }), { current: "Pending" }, models)
   })
 
+  it("reopens onboarding on request, staying on Models when closed and loading what it downloads", () => {
+    const models = Atom.make<Result.Result<LocalModelsState>>(Result.success(ready))
+    const loads: string[] = []
+    const modelId = ready.models[0]!.modelId
+    return withSession([{ _tag: "Navigate", page: "models" }], (session, registry) => Effect.gen(function* () {
+      expect(registry.get(session.onboardingPending)).toEqual(Option.some(false))
+      expect(registry.get(session.onboardingReopened)).toBe(false)
+      yield* session.reopenOnboarding
+      expect(registry.get(session.onboardingPending)).toEqual(Option.some(true))
+      expect(registry.get(session.onboardingReopened)).toBe(true)
+      registry.set(session.completeOnboarding, Option.none())
+      yield* Registry.getResult(registry, session.completeOnboarding, { suspendOnWaiting: true })
+      expect(registry.get(session.onboardingPending)).toEqual(Option.some(false))
+      expect(registry.get(session.page)).toBe("models")
+
+      yield* session.reopenOnboarding
+      registry.set(session.completeOnboarding, { download: Option.some(modelId), destination: "models" })
+      yield* Registry.getResult(registry, session.completeOnboarding, { suspendOnWaiting: true })
+      yield* Effect.sleep("20 millis")
+      expect(loads).toEqual([modelId])
+      expect(registry.get(session.page)).toBe("chat")
+    }), { current: "Completed" }, models, loads)
+  })
+
+  it("keeps an earlier choice's download when a reopened onboarding is closed without a choice", () => {
+    const models = Atom.make<Result.Result<LocalModelsState>>(Result.success(downloading))
+    const modelId = downloading.models[0]!.modelId
+    return withSession([], (session, registry) => Effect.gen(function* () {
+      registry.set(session.completeOnboarding, Option.some(modelId))
+      yield* Registry.getResult(registry, session.completeOnboarding, { suspendOnWaiting: true })
+      yield* session.reopenOnboarding
+      registry.set(session.completeOnboarding, Option.none())
+      yield* Registry.getResult(registry, session.completeOnboarding, { suspendOnWaiting: true })
+      expect(registry.get(session.onboardingDownload)).toEqual(Option.some(modelId))
+    }), { current: "Pending" }, models)
+  })
+
   it("starts on Chat until the service answers, and stays there if it never does", () => withSession([], (session, registry) => Effect.gen(function* () {
     expect(registry.get(session.onboardingPending)).toEqual(Option.some(false))
     yield* Effect.sleep("20 millis")

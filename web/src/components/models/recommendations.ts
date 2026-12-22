@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { Option } from "effect"
 import { Result, useAtomValue } from "@effect-atom/atom-react"
 import { CountryCodeSchema, type LocalModel, type RecommendedModel, type RoomShortfall } from "@magnitudedev/sdk"
-import { useAgentClient, useLocalInferenceHardware, useLocalModels, type ServingMemory } from "@magnitudedev/client-common"
+import { startingChoices, useAgentClient, useLocalInferenceHardware, useLocalModels, type ServingMemory } from "@magnitudedev/client-common"
 import { hardwareBenchmarkView, type HardwareBenchmarkView } from "./benchmark"
 import { offeredFromRecommendation, runnableFamily } from "./data"
 import type { OfferedModel } from "./expanding-model"
@@ -21,29 +21,20 @@ export const downloadableRecommendations = (offered: readonly OfferedRecommendat
   offered.filter(entry => Option.isSome(entry.recommendation.chosen))
 
 /**
- * What onboarding offers: up to three downloadable models fast enough to start with. When none meets the speed floor
- * (for example, on a CPU-only machine), fall back to the fastest fitting measured models (up to three) before falling
- * back to fitting models whose speed could not be measured at all. Models still being measured are never offered.
+ * What onboarding offers: the models to start with among those downloadable. Models still being measured are never
+ * offered.
  */
 export const onboardingChoices = (offered: readonly OfferedRecommendation[]): { readonly choices: readonly OfferedRecommendation[]; readonly speedUnknown: boolean } => {
-  const downloadable = downloadableRecommendations(offered)
-  const fast = downloadable.filter(entry => entry.recommendation.meetsTarget).slice(0, 3)
-  if (fast.length > 0) return { choices: fast, speedUnknown: false }
   const recommendedQuant = (entry: OfferedRecommendation) =>
     entry.model.quants.find(candidate => candidate.key === entry.model.recommended)
-  const measured = downloadable
-    .filter(entry => {
+  return startingChoices(
+    downloadableRecommendations(offered).filter(entry => {
+      if (entry.recommendation.meetsTarget) return true
       const quant = recommendedQuant(entry)
-      return quant !== undefined && quant.fits !== false && quant.speed !== null && !quant.measuring
-    })
-    .sort((left, right) => (recommendedQuant(right)?.speed ?? 0) - (recommendedQuant(left)?.speed ?? 0))
-    .slice(0, 3)
-  if (measured.length > 0) return { choices: measured, speedUnknown: false }
-  const unknown = downloadable.filter(entry => {
-    const quant = recommendedQuant(entry)
-    return quant !== undefined && quant.fits !== false && quant.speed === null && !quant.measuring
-  }).slice(0, 3)
-  return { choices: unknown, speedUnknown: unknown.length > 0 }
+      return quant !== undefined && quant.fits !== false && !quant.measuring
+    }),
+    entry => ({ meetsTarget: entry.recommendation.meetsTarget, speed: recommendedQuant(entry)?.speed ?? null }),
+  )
 }
 
 /** One offered model with what is said beside its name. */

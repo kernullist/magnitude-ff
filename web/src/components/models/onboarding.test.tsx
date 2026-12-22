@@ -96,6 +96,17 @@ describe("Onboarding", () => {
     expect(html.indexOf("Qwen4 35B-A3B")).toBeLessThan(html.indexOf("Muse Glimmer 30B"))
   })
 
+  it("titles a reopened onboarding for this computer and closes instead of skipping", () => {
+    const html = renderToStaticMarkup(
+      <OnboardingSurface machine={machine} preparation={null} discovered={[]} unrunnable={[]} recommendations={picks} roomNote={null}
+        usOnly={false} setUsOnly={() => {}} owned={new Set()} reopened onDownload={() => {}} onUse={() => {}} onFinish={() => {}} />,
+    )
+    expect(html).toContain("Best model for this computer")
+    expect(html).toContain(">Close<")
+    expect(html).not.toContain(">Skip<")
+    expect(html).toContain("Download 170 GB")
+  })
+
   it("hides the Existing exit when no models exist on the computer", () => {
     const html = renderToStaticMarkup(
       <OnboardingSurface

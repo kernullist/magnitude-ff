@@ -126,6 +126,7 @@ function ModelsPage({ observation, occluded = false }: { observation: ServiceObs
   const session = useSession()
   const linked = useAtomValue(session.addModelRequest)
   const onboardingDownloading = Option.isSome(useAtomValue(session.onboardingDownload))
+  const reopenOnboarding = useAtomSet(useMemo(() => Atom.fn((_: void) => session.reopenOnboarding), [session]))
   const clearLinked = useAtomSet(useMemo(() => Atom.fn((_: void) => session.clearAddModelRequest), [session]))
   const hardware = useLocalInferenceHardware()
   const models = useLocalModels()
@@ -217,7 +218,7 @@ function ModelsPage({ observation, occluded = false }: { observation: ServiceObs
       ) : (
         <>
           {!occluded && <PopularModelsPreloader />}
-          <ModelsScreen onExplore={openExplore} onOpenFolders={() => setFoldersOpen(true)} />
+          <ModelsScreen onExplore={openExplore} onRecommend={() => reopenOnboarding()} onOpenFolders={() => setFoldersOpen(true)} />
         </>
       )}
     </div>

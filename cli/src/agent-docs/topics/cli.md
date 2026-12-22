@@ -47,6 +47,7 @@ magnitude memory set [--ram-max <size>] [--ram-reserve <size>] [--vram-max <size
 magnitude memory reset
 magnitude models list [--all]
 magnitude models recommend [--country <code>] [--limit <count>]
+magnitude models setup [--country <code>]
 magnitude models search <query> [--limit <count>] [--more <cursor>]
 magnitude models show <model-id | owner/repo[:QUANT] | huggingface-url>
 magnitude models pull <model-id | owner/repo[:QUANT] | huggingface-url> [--drafter auto|none|<drafter>] [--context auto|<size>] [--force] [--only projector|drafter]
@@ -104,7 +105,8 @@ stay on stderr with a nonzero exit in both modes; with `--json` an error is one 
 a choice is needed it takes the app's default and prints what it chose.
 
 `models` finds, downloads, and runs models. `models recommend` lists the tested models for this
-computer at the quant chosen for each, with every quant of its ladder; `models search` searches
+computer at the quant chosen for each, with every quant of its ladder; `models setup` downloads the
+best of them, loads it and waits until it is ready, with progress on stderr; `models search` searches
 Hugging Face, with each result's base model and how its recommended quant runs here; `models show`
 shows every quant of a model with its bit width, size, speed, served context and placement, and for
 the chosen quant the bytes it holds on the device, in host RAM and reads from disk, and its decode

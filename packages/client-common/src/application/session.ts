@@ -79,11 +79,12 @@ const makeApplicationSession = Effect.gen(function* () {
   const onboarding = effectQuery.Configuration.GetOnboarding({})
   // Once the service reports Pending, keep onboarding visible for this session until the user
   // finishes or skips it, while persisting Completed immediately so future launches don't reopen it.
-  const onboardingDismissed = Atom.keepAlive(Atom.make(false))
-  const onboardingShown = Atom.keepAlive(Atom.make(false))
+  // `Reopened` is the same choice of a model, asked for again from Models.
+  const onboardingView = Atom.keepAlive(Atom.make<"Unanswered" | "FirstRun" | "Reopened" | "Dismissed">("Unanswered"))
+  const onboardingReopened = Atom.keepAlive(Atom.make((get) => get(onboardingView) === "Reopened"))
   const onboardingPending = Atom.keepAlive(Atom.make((get): Option.Option<boolean> => {
-    if (get(onboardingDismissed)) return Option.some(false)
-    if (get(onboardingShown)) return Option.some(true)
+    const view = get(onboardingView)
+    if (view !== "Unanswered") return Option.some(view !== "Dismissed")
     const state = get(onboarding).result
     if (Result.isInitial(state)) return Option.none()
     if (!Result.isSuccess(state) || state.value.onboarding !== "Pending") return Option.some(false)
@@ -92,7 +93,9 @@ const makeApplicationSession = Effect.gen(function* () {
   yield* Registry.toStream(registry, onboarding).pipe(
     Stream.filter((entry) => Result.isSuccess(entry.result) && entry.result.value.onboarding === "Pending"),
     Stream.take(1),
-    Stream.runForEach(() => Effect.sync(() => registry.set(onboardingShown, true)).pipe(
+    Stream.runForEach(() => Effect.sync(() => {
+      if (registry.get(onboardingView) === "Unanswered") registry.set(onboardingView, "FirstRun")
+    }).pipe(
       Effect.zipRight(Mutation.execute(effectQuery.Configuration.CompleteOnboarding, {}).pipe(provideRegistry, Effect.ignore)),
     )),
     Effect.forkScoped,
@@ -112,14 +115,19 @@ const makeApplicationSession = Effect.gen(function* () {
     | Option.Option<ModelId>
     | { readonly download: Option.Option<ModelId>; readonly destination: "models" | "explore" }
 
+  const reopenOnboarding = Effect.sync(() => registry.set(onboardingView, "Reopened"))
   const completeOnboarding = Atom.keepAlive(Atom.fn((completion: OnboardingCompletion) => {
     const download = Option.isOption(completion) ? completion : completion.download
     const destination = Option.isOption(completion) ? undefined : completion.destination
+    // Closed without a choice, a reopened onboarding leaves the user on the page it was opened from, and leaves an
+    // earlier choice's download to finish.
+    const unchanged = registry.get(onboardingView) === "Reopened" && destination === undefined && Option.isNone(download)
     return Effect.sync(() => {
-      registry.set(onboardingDismissed, true)
-      registry.set(onboardingDownload, download)
+      registry.set(onboardingView, "Dismissed")
+      if (!unchanged) registry.set(onboardingDownload, download)
     }).pipe(
-      Effect.zipRight(Effect.suspend(() => destination === "explore"
+      Effect.zipRight(Effect.suspend(() => unchanged ? Effect.void
+        : destination === "explore"
         ? requestAddModel({ _tag: "Search", query: "" })
         : destination === "models"
           ? navigate("models")
@@ -189,7 +197,9 @@ const makeApplicationSession = Effect.gen(function* () {
     mainPage: router.mainPage,
     visit: router.visit,
     onboardingPending: onboardingPending as Atom.Atom<Option.Option<boolean>>,
+    onboardingReopened: onboardingReopened as Atom.Atom<boolean>,
     onboardingDownload: onboardingDownload as Atom.Atom<Option.Option<ModelId>>,
+    reopenOnboarding,
     navigate,
     completeOnboarding,
     notices: notices as Atom.Atom<ReadonlyArray<HostNotice>>,

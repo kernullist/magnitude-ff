@@ -55,6 +55,11 @@ export const registerInferenceCommands = (program: Command): void => {
     .option("--json", JSON_HELP)
     .action((options) => loadRuntime().then(({ execute, showRecommendations }) =>
       execute(showRecommendations(options.country, options.limit, options))))
+  models.command("setup")
+    .description("Download and load the best model for this computer, waiting until it is ready")
+    .option("--country <code>", "Only models whose developer is from this country (ISO 3166-1 alpha-2, such as US)")
+    .option("--json", JSON_HELP)
+    .action((options) => loadRuntime().then(({ execute, setupModel }) => execute(setupModel(options.country, options))))
   models.command("search")
     .description("Search Hugging Face for GGUF models, with how each one's recommended quant runs here")
     .argument("<query>", "Model name or words to search for")

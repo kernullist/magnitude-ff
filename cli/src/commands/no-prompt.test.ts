@@ -10,7 +10,7 @@ const inferenceModules = async () => (await readdir(fileURLToPath(new URL(".", i
 
 const commands = [
   ["hardware"],
-  ["models", "list"], ["models", "list", "--all"], ["models", "show", "test:gguf:q4"], ["models", "recommend"],
+  ["models", "list"], ["models", "list", "--all"], ["models", "show", "test:gguf:q4"], ["models", "recommend"], ["models", "setup"],
   ["models", "search", "qwen"], ["models", "show", "owner/repo"], ["models", "pull", "owner/repo:Q4_K_M"],
   ["models", "pull", "test:gguf:q4"], ["models", "cancel", "test:gguf:q4"], ["models", "rm", "test:gguf:q4"],
   ["models", "families"], ["models", "load", "test:gguf:q4"], ["models", "stop"],

@@ -14,7 +14,7 @@ import { ModelsSkeleton } from "./skeletons"
 import { cn } from "@/lib/utils"
 import { Badge, cardClass, fitLabel } from "./parts"
 import { ownedModel, transferLabel, unrunnableFile } from "./data"
-import { ExploreKickoutCard, Hidden, Unrunnable, YourModels, type OwnedModel, type UnrunnableFile } from "./your-models"
+import { BestModelCard, ExploreKickoutCard, Hidden, Unrunnable, YourModels, type OwnedModel, type UnrunnableFile } from "./your-models"
 import { HuggingFaceLogo } from "../model-logo"
 import { DrafterDialog } from "./drafter-picker"
 import { LiveContextDialog } from "./context-picker"
@@ -134,8 +134,9 @@ export function OwnedModels({ list, empty, hidden, unrunnable, onUnhide }: {
 }
 
 /** Models: the user's models, or a calm empty prompt with direct paths to Explore or Model folders. */
-export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
+export function ModelsScreen({ onExplore, onRecommend, onOpenFolders, empty }: {
   onExplore: (search: { readonly query: string; readonly first: string | null }) => void
+  onRecommend: () => void
   onOpenFolders?: () => void
   empty?: ReactNode
 }) {
@@ -194,7 +195,11 @@ export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
         <p className="text-xs text-slate-500">Download a Magnitude Pick, search Hugging Face, or point to an existing GGUF folder</p>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-        <Button size="sm" onClick={() => onExplore({ query: "", first: null })}>
+        <Button size="sm" onClick={onRecommend}>
+          Best model for this computer
+          <ArrowRightIcon aria-hidden="true" />
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => onExplore({ query: "", first: null })}>
           Explore models
           <ArrowRightIcon aria-hidden="true" />
         </Button>
@@ -219,6 +224,7 @@ export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
           if (model) mutations.setContext(model.modelId, { _tag: "Fixed", tokens })
         }} />}
       empty={empty ?? defaultEmpty} hidden={hidden} unrunnable={models.value.unsupported.map(unrunnableFile)} onUnhide={unhide} />
+    {owned.length > 0 && <BestModelCard onChoose={onRecommend} />}
     {owned.length > 0 && <ExploreKickoutCard onExplore={() => onExplore({ query: "", first: null })} />}
     {picking && choosing && <DrafterDialog model={choosing} bits={picking.quant.bits} onClose={() => setPicking(null)}
       onChoose={choice => mutations.setDrafter(choosing.modelId, choice)} />}

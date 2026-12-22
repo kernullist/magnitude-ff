@@ -2,10 +2,14 @@
 
 `magnitude models recommend` lists the models Magnitude has tested, in the order it
 recommends them for this computer. Each tested model has a ladder of quants, smallest to largest,
-and each recommendation names the quant chosen for this computer: the largest one that fits in
-memory, has room on disk and is estimated to decode at 10 tokens per second or more in a long agent
-conversation; else the largest within 90% of the fastest that fits; and where no speed can be
-measured, the smallest that fits.
+and each recommendation names the quant chosen for this computer. Among the quants that fit in
+memory, have room on disk and are estimated to decode at 10 tokens per second or more in a long agent
+conversation, that is a 2-bit GSQ-RCO quant, else a native 4-bit one (NVFP4 or MXFP4), else another
+2-bit one, else the smallest. Where none is that fast, the same order applies to those held whole in
+GPU or unified memory, and where none is, the smallest that fits.
+
+`magnitude models setup` downloads and loads the first recommendation. Where no model reaches 10
+tokens per second, it takes the fastest one instead of the most intelligent, as the app does.
 
 Models whose chosen quant reaches 10 tokens per second come first, by intelligence; then slower
 usable ones; then slower or unmeasured ones. Each group is ordered by intelligence, and models below

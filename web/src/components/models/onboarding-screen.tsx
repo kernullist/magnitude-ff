@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Option } from "effect"
-import { Result, useAtomSet } from "@effect-atom/atom-react"
+import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import type { HuggingFaceFormModelId } from "@magnitudedev/sdk"
 import { deriveHardwareRoles, formatStorageSize, useLocalInferenceHardware, useLocalModelMutations, useLocalModels } from "@magnitudedev/client-common"
 import { useSession } from "../../session"
@@ -14,10 +14,11 @@ import { Onboarding, preparationLabels, type PreparationStep } from "./onboardin
 import { recordOnboardingCompleted } from "./onboarding-record"
 import { recommendationsSettled, recommendedForYourMachine, useRecommendations } from "./recommendations"
 
-/** First run on the service's data: the machine, models already found, and the top recommendations that run well here. */
+/** Choosing a model on the service's data, on first run or reopened from Models: the machine, models already found, and the top recommendations that run well here. */
 export function OnboardingScreen() {
   const session = useSession()
   const complete = useAtomSet(session.completeOnboarding)
+  const reopened = useAtomValue(session.onboardingReopened)
   const hardware = useLocalInferenceHardware()
   const models = useLocalModels()
   const { install } = useLocalModelMutations()
@@ -63,6 +64,7 @@ export function OnboardingScreen() {
   const gpuPicker = useMachineGpuPicker(Result.isSuccess(hardware) ? hardware.value : null)
   return <Onboarding
     machine={machine}
+    reopened={reopened}
     {...(gpuPicker ? { gpuPicker } : {})}
     preparation={steps}
     startupAlert={startupAlert}

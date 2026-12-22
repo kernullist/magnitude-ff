@@ -195,15 +195,15 @@ describe("inference command surface", () => {
     expect(memory.commands.map((command) => command.name())).toEqual(["show", "set", "reset"])
     const models = root.commands[3]!
     expect(models.commands.map((command) => command.name())).toEqual([
-      "list", "recommend", "search", "show", "pull", "cancel", "load", "stop", "rm", "drafter", "context", "hide", "unhide", "folders", "families",
+      "list", "recommend", "setup", "search", "show", "pull", "cancel", "load", "stop", "rm", "drafter", "context", "hide", "unhide", "folders", "families",
     ])
-    expect(models.commands[13]!.commands.map((command) => command.name())).toEqual(["list", "add", "remove", "enable", "disable"])
-    expect(models.commands[7]!.registeredArguments.map((argument) => argument.required)).toEqual([false])
+    expect(models.commands[14]!.commands.map((command) => command.name())).toEqual(["list", "add", "remove", "enable", "disable"])
+    expect(models.commands[8]!.registeredArguments.map((argument) => argument.required)).toEqual([false])
   })
 
   it("accepts --json on every inference command", () => {
     const leaves = leafCommands(program())
-    expect(leaves.length).toBe(25)
+    expect(leaves.length).toBe(26)
     for (const command of leaves) {
       expect(command.options.map(({ long }) => long), command.name()).toContain("--json")
     }
@@ -226,6 +226,7 @@ describe("inference command surface", () => {
       "memory reset": { arguments: [], options: [] },
       "models list": { arguments: [], options: ["--all"] },
       "models recommend": { arguments: [], options: ["--country", "--limit"] },
+      "models setup": { arguments: [], options: ["--country"] },
       "models search": { arguments: ["<query>"], options: ["--limit", "--more"] },
       "models show": { arguments: ["<model>"], options: [] },
       "models pull": { arguments: ["<model>"], options: ["--drafter", "--context", "--force", "--only"] },

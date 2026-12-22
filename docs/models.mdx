@@ -7,7 +7,7 @@ Magnitude runs models from Hugging Face: the models Magnitude recommends for you
 
 ## Recommendations
 
-Magnitude measures how models run on your machine and recommends the ones that run well here. You see them when you first open Magnitude and on **Models** until you have downloaded a model. Use **Only models from US developers** to narrow the list.
+Magnitude measures how models run on your machine and recommends the ones that run well here. You see them when you first open Magnitude. To choose again later, for example after adding memory or freeing disk space, open **Models** and click **See recommendation** under **Best model for this computer**. Magnitude downloads your choice, then loads it and opens Chat. Use **Only models from US developers** to narrow the list.
 
 Open a recommendation to compare its quants: each shows its estimated speed, its size, and how much of the model fits in GPU memory, in RAM or is streamed from your SSD. **Best** marks the quant Magnitude chose. A smaller quant is faster and needs less memory; a larger one is closer to the original model. Speeds are estimates for a long agent conversation, not a benchmark of your task.
 
@@ -40,6 +40,7 @@ Magnitude speeds up generation with speculative decoding: a small drafter model 
 ## From the terminal
 
 ```sh
+magnitude models setup
 magnitude models recommend
 magnitude models search "QUERY"
 magnitude models pull "MODEL_ID"
@@ -47,7 +48,7 @@ magnitude models list
 magnitude models load "MODEL_ID"
 ```
 
-`pull` takes a recommended model's ID, a Hugging Face `owner/repo` with an optional `:QUANT`, or a link. See [CLI reference](/reference) for every command.
+`setup` downloads and loads the best model for this computer in one step. `pull` takes a recommended model's ID, a Hugging Face `owner/repo` with an optional `:QUANT`, or a link. See [CLI reference](/reference) for every command.
 
 ## Change your agent's model
 

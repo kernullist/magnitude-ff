@@ -38,6 +38,23 @@ On Linux and Windows, Magnitude uses Vulkan 1.1 or later for other GPUs. Use you
 
 Magnitude runs models without a supported GPU, including on Intel Macs. It can't measure speed on every CPU, so recommendations may say a model fits with its speed unknown. Smaller models and quants respond faster.
 
+## What to expect by GPU memory, RAM, and disk
+
+Magnitude picks a model by measuring your computer, so use this table to plan, for example before buying memory, and let `magnitude models setup` or the app choose.
+
+| GPU memory | RAM | Free disk | Likely first pick |
+| --- | --- | --- | --- |
+| 4 GB | 8–16 GB | 2 GB | LFM3 1.7B QAD-Q4_0 |
+| 6 GB | 16 GB | 26 GB | Qwen4 35B-A3B UD-IQ2_XXS, streaming experts |
+| 8 GB | 16 GB | 26 GB | Qwen4 35B-A3B UD-IQ2_XXS, streaming experts |
+| 8–12 GB | 32 GB or more | 40 GB | Qwen4 35B-A3B at 2-bit, with its experts held in RAM |
+| 16–24 GB | 32 GB or more | 40 GB | Qwen4 35B-A3B IQ2_S or Qwen3.8 27B, mostly or fully in GPU memory |
+| 96 GB or more, or a Mac with 128 GB | – | 70 GB | Qwen3.8 Flash Next Q2_0 |
+
+The first three rows come from Magnitude's own estimates on a desktop with an RTX 4060 and 16 GB of RAM, with its memory limits lowered to match the 4 GB and 6 GB rows. The rest are worked out from file sizes and haven't been measured. Speed also depends on your GPU, memory, and SSD: streaming from a slow SSD can rule out a model that fits.
+
+With less free disk than a model needs, Magnitude recommends a smaller quant or model. Where disk is tight, Qwen3.5 4B (about 4 GB) and Gemma 4 12B (about 7 GB) are the smaller choices for 6 GB and 8 GB GPUs.
+
 ## How a model fits
 
 Each quant shows where it runs on your machine:

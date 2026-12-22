@@ -468,6 +468,12 @@
           "repository": "unsloth/Qwen4-35B-A3B-GGUF",
           "variants": [
             {
+              "variantId": "gguf:iq2-xxs",
+              "format": "UD-IQ2_XXS",
+              "variantLabel": "IQ2_XXS",
+              "quantizationAware": false
+            },
+            {
               "variantId": "gguf:q6",
               "format": "UD-Q6_K_XL",
               "variantLabel": "Q6",

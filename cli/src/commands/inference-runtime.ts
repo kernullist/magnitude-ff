@@ -88,6 +88,7 @@ export const execute = (command: Effect.Effect<void> | Promise<void>): Promise<v
   Effect.isEffect(command) ? Effect.runPromise(command) : command
 
 export * from "./custom-models-runtime"
+export * from "./models-setup-runtime"
 export * from "./models-status-runtime"
 
 const exploreModels = (catalog: ModelCatalogState): readonly LocalModel[] =>
@@ -105,7 +106,7 @@ const assessmentNotice = (models: readonly LocalModel[], unmeasured: number): st
   ]
 }
 
-const parseCountry = (input: string | undefined) => input === undefined
+export const parseCountry = (input: string | undefined) => input === undefined
   ? Effect.succeed(Option.none<CountryCode>())
   : Schema.decodeUnknown(CountryCodeSchema)(input.toUpperCase()).pipe(
       Effect.map(Option.some),
@@ -272,6 +273,7 @@ export function renderRecommendations({
     ...(notice.length > 0 ? ["", ...notice] : []),
     "",
     "* the quant chosen for this computer. Speeds are estimates in a long agent conversation.",
+    "Download and load the best one: magnitude models setup",
     "Learn more: magnitude docs recommendations",
     HUGGING_FACE_HINT,
   ].join("\n"))
