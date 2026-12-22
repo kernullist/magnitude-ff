@@ -29,6 +29,9 @@ import { LocalModels } from "./local-models"
 /** The decode speed below which a fitting model is practically unusable (e.g. 0 tok/s). */
 export const USABLE_TOKENS_PER_SECOND = 1
 
+/** The decode speed a rung must reach to be chosen for its precision over a smaller one: twice the target, so an estimate can be well off and the model still stays responsive. */
+export const COMFORTABLE_TOKENS_PER_SECOND = 20
+
 export interface RecommendationInputs {
   readonly models: LocalModelsState["models"]
   readonly explore: readonly ExploreModelSource[]
@@ -94,6 +97,8 @@ const reaches = (rung: Rung, tokensPerSecond: number): boolean =>
 
 const isTwoBit = (name: string): boolean => /(?:^|[-_])I?Q2(?:$|[-_])/i.test(name)
 const isNativeFp4 = (name: string): boolean => /(?:^|[-_])(?:NVFP4|MXFP4)(?:$|[-_])/i.test(name)
+const isFourBit = (name: string): boolean => isNativeFp4(name) || /(?:^|[-_])I?Q4(?:$|[-_])/i.test(name)
+const isThreeBit = (name: string): boolean => /(?:^|[-_])I?Q3(?:$|[-_])/i.test(name)
 const isGsqRcoRepository = (repository: string): boolean => {
   const lower = repository.toLowerCase()
   return lower.startsWith("ista-daslab/") || lower.includes("-gsq-rco-")
@@ -109,10 +114,18 @@ const rungTier = (rung: Rung): number => {
 
 const byTier = Order.mapInput(Order.number, rungTier)
 
+/** The most precise rung that stays comfortably fast, up to 4-bit: more bits cost more speed, memory and disk than they return. */
+const choosePrecise = (rungs: readonly Rung[]): Option.Option<Rung> => {
+  const comfortable = Array.sort(rungs.filter((candidate) => reaches(candidate, COMFORTABLE_TOKENS_PER_SECOND)), byTier)
+  return Array.findFirst(comfortable, ({ quant }) => isFourBit(quant.name)).pipe(
+    Option.orElse(() => Array.findFirst(comfortable, ({ quant }) => isThreeBit(quant.name))),
+  )
+}
+
 const chooseRung = (ladder: readonly Rung[]): Option.Option<Rung> => {
   const fitting = ladder.filter((candidate) => candidate.fits && candidate.roomOnDisk && candidate.measured)
   const target = fitting.filter((candidate) => reaches(candidate, TARGET_TOKENS_PER_SECOND))
-  if (target.length > 0) return Array.head(Array.sort(target, byTier))
+  if (target.length > 0) return Option.orElse(choosePrecise(target), () => Array.head(Array.sort(target, byTier)))
   const resident = fitting.filter((candidate) => candidate.resident)
   if (resident.length > 0) return Array.head(Array.sort(resident, byTier))
   return Array.head(fitting)

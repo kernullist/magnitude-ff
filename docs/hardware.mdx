@@ -42,18 +42,46 @@ Magnitude runs models without a supported GPU, including on Intel Macs. It can't
 
 Magnitude picks a model by measuring your computer, so use this table to plan, for example before buying memory, and let `magnitude models setup` or the app choose.
 
-| GPU memory | RAM | Free disk | Likely first pick |
-| --- | --- | --- | --- |
-| 4 GB | 8–16 GB | 2 GB | LFM3 1.7B QAD-Q4_0 |
-| 6 GB | 16 GB | 26 GB | Qwen4 35B-A3B UD-IQ2_XXS, streaming experts |
-| 8 GB | 16 GB | 26 GB | Qwen4 35B-A3B UD-IQ2_XXS, streaming experts |
-| 8–12 GB | 32 GB or more | 40 GB | Qwen4 35B-A3B at 2-bit, with its experts held in RAM |
-| 16–24 GB | 32 GB or more | 40 GB | Qwen4 35B-A3B IQ2_S or Qwen3.8 27B, mostly or fully in GPU memory |
-| 96 GB or more, or a Mac with 128 GB | – | 70 GB | Qwen3.8 Flash Next Q2_0 |
+Of a model's quants, Magnitude picks the most precise one, up to 4-bit, that it expects to run at 20 tok/s or more. Where only a 2-bit quant is that fast, or none is, it usually picks a 2-bit one.
 
-The first three rows come from Magnitude's own estimates on a desktop with an RTX 4060 and 16 GB of RAM, with its memory limits lowered to match the 4 GB and 6 GB rows. The rest are worked out from file sizes and haven't been measured. Speed also depends on your GPU, memory, and SSD: streaming from a slow SSD can rule out a model that fits.
+| GPU memory | RAM | Free disk | Likely first pick | Estimated speed |
+| --- | --- | --- | --- | --- |
+| 4 GB | 8–32 GB | 10 GB | LFM3 1.7B QAD-Q4_0 | 146 tok/s |
+| 6 GB | 8 GB | 10 GB | Qwen3.5 4B UD-Q4_K_XL | 146 tok/s |
+| 6 GB | 16 GB | 30 GB | Qwen4 35B-A3B UD-IQ2_XXS | 13 tok/s |
+| 6 GB | 32 GB | 40 GB | Qwen4 35B-A3B IQ3_XXS | 23 tok/s |
+| 8 GB | 8 GB | 10 GB | Gemma 4 12B UD-Q4_K_XL | 55 tok/s |
+| 8 GB | 16 GB | 30 GB | Qwen4 35B-A3B UD-IQ2_XXS | 26 tok/s |
+| 8 GB | 32 GB | 40 GB | Qwen4 35B-A3B IQ3_XXS | 35 tok/s |
+| 8 GB | 64 GB | 60 GB | Qwen4 35B-A3B NVFP4 | 25 tok/s |
+| 12 GB | 16 GB | 40 GB | Qwen4 35B-A3B IQ2_S | 35 tok/s |
+| 12 GB | 32 GB | 60 GB | Qwen4 35B-A3B NVFP4 | 33 tok/s |
+| 12 GB | 64 GB | 80 GB | Qwen3.8 Flash Next Q2_0 | 13 tok/s |
+| 16 GB | 16–32 GB | 20 GB | Qwen3.8 27B IQ3_S | 38 tok/s |
+| 16 GB | 64 GB | 80 GB | Qwen3.8 Flash Next Q2_0 | 27 tok/s |
+| 24 GB | 32 GB | 30 GB | Qwen3.8 27B UD-Q4_K_XL | 32 tok/s |
+| 24 GB | 64–128 GB | 80 GB | Qwen3.8 Flash Next Q2_0 | 30–35 tok/s |
+| 32 GB | 64 GB | 80 GB | Qwen3.8 Flash Next Q2_0 | 38 tok/s |
+| 32 GB | 128 GB | 100 GB | Qwen3.8 Flash Next IQ3_S | 22 tok/s |
+| 48 GB | 64 GB | 100 GB | Qwen3.8 Flash Next IQ3_S | 29 tok/s |
+| 48 GB | 128 GB | 140 GB | Qwen3.8 Flash Next NVFP4 | 21 tok/s |
 
-With less free disk than a model needs, Magnitude recommends a smaller quant or model. Where disk is tight, Qwen3.5 4B (about 4 GB) and Gemma 4 12B (about 7 GB) are the smaller choices for 6 GB and 8 GB GPUs.
+These come from running Magnitude's own recommender on a desktop with an RTX 4060 and 16 GB of RAM, with other memory sizes substituted for its own. Only the 8 GB and 16 GB row matches a real computer; the rest are simulated. Every speed assumes that GPU and that computer's SSD, so a faster GPU does better, and a slower GPU or SSD can change the pick. The table doesn't cover Macs, AMD or Intel GPUs, or computers without a GPU.
+
+With less free disk than a row lists, Magnitude recommends a smaller quant or model:
+
+| GPU memory | RAM | 10 GB free | 20 GB free | 30 GB free |
+| --- | --- | --- | --- | --- |
+| 6 GB | 16 GB | Qwen3.5 4B | Qwen3.5 4B | Qwen4 35B-A3B UD-IQ2_XXS |
+| 6 GB | 32 GB | Qwen3.5 4B | Qwen3.6 35B-A3B UD-Q2_K_XL | Qwen4 35B-A3B UD-IQ2_XXS |
+| 8 GB | 16 GB | Gemma 4 12B | Qwen3.6 35B-A3B UD-Q2_K_XL | Qwen4 35B-A3B UD-IQ2_XXS |
+| 8 GB | 32 GB | Gemma 4 12B | Inkling 2 Mini Q2_K_XL | Qwen4 35B-A3B UD-IQ2_XXS |
+| 8 GB | 64 GB | Gemma 4 12B | Inkling 2 Mini IQ3_S | Qwen4 35B-A3B UD-IQ2_XXS |
+| 12 GB | 16–64 GB | Gemma 4 12B | Inkling 2 Mini IQ3_S | Qwen4 35B-A3B UD-IQ2_XXS |
+| 16 GB | 16–64 GB | Gemma 4 12B | Qwen3.8 27B IQ3_S | Qwen3.8 27B IQ3_S |
+| 24 GB or more | 32 GB or more | Gemma 4 12B | Qwen3.8 27B IQ3_S | Qwen3.8 27B UD-Q4_K_XL |
+
+Magnitude measures speed when it first runs. Heavy work in the background at that time can keep it from measuring models that stream, and so change the pick.
 
 ## How a model fits
 

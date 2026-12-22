@@ -4,9 +4,11 @@
 recommends them for this computer. Each tested model has a ladder of quants, smallest to largest,
 and each recommendation names the quant chosen for this computer. Among the quants that fit in
 memory, have room on disk and are estimated to decode at 10 tokens per second or more in a long agent
-conversation, that is a 2-bit GSQ-RCO quant, else a native 4-bit one (NVFP4 or MXFP4), else another
-2-bit one, else the smallest. Where none is that fast, the same order applies to those held whole in
-GPU or unified memory, and where none is, the smallest that fits.
+conversation, that is the most precise one, up to 4-bit, that reaches 20 tokens per second: a native
+4-bit quant (NVFP4 or MXFP4), else another 4-bit one, else a 3-bit one. Where no 3-bit or 4-bit quant
+is that fast, it is a 2-bit GSQ-RCO quant, else a native 4-bit one, else another 2-bit one, else the
+smallest. Where none reaches 10 tokens per second, that last order applies to those held whole in GPU
+or unified memory, and where none is, it is the smallest that fits.
 
 `magnitude models setup` downloads and loads the first recommendation. Where no model reaches 10
 tokens per second, it takes the fastest one instead of the most intelligent, as the app does.

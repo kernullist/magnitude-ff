@@ -1,7 +1,7 @@
 # 코드 해설: 이 PC에 맞는 모델 추천·다운로드·로드
 
 - 작성일: 2026-12-22
-- 대상: `inference/catalog/models.json`, `packages/client-common/src/local-models/starting-choices.ts`, `packages/client-common/src/application/session.ts:78-137`, `cli/src/commands/models-setup-runtime.ts`, `web/src/components/models/{onboarding,your-models}.tsx`, `packages/client-common/src/chat/draft.ts:113-122`
+- 대상: `inference/catalog/models.json`, `packages/client-common/src/local-models/starting-choices.ts`, `packages/client-common/src/application/session.ts:78-137`, `cli/src/commands/models-setup-runtime.ts`, `web/src/components/models/{onboarding,your-models}.tsx`, `packages/client-common/src/chat/draft.ts:113-122`, `packages/acn/src/recommendations.ts:32-33, 117-128`
 - 근거 출처: 이번 세션에서 직접 작성. 기존 추천기에 관한 설명은 코드와 주석에서 확인한 것
 
 ## 1. 요약
@@ -20,6 +20,7 @@
 | 4 | CLI 진행 대기 | 오류 경로 | `cli/src/commands/models-setup-runtime.ts:38-64` |
 | 5 | CLI setup 순서 | 진입점/계약 | `cli/src/commands/models-setup-runtime.ts:134-160` |
 | 6 | 채팅 기본 지시문 | 데이터 | `packages/client-common/src/chat/draft.ts:113-122` |
+| 7 | 여유가 있으면 더 정밀하게 | 상태 전이 | `packages/acn/src/recommendations.ts:32-33, 117-128` |
 
 ## 3. 블록별 해설
 
@@ -35,7 +36,7 @@
 ```
 
 - **역할**: Qwen4 35B-A3B의 선택지에 가장 작은 unsloth 양자화를 더한다.
-- **왜 이 방식인가**: 추천기는 초당 10토큰을 넘는 양자화 중에서 ISTA 2비트, NVFP4, 그 밖의 2비트 순으로 고른다. 이 항목은 세 번째 등급이라, 앞의 둘이 10토큰에 못 미치는 PC에서만 뽑힌다. 더 좋은 PC의 추천은 바뀌지 않는다.
+- **왜 이 방식인가**: 추천기는 초당 20토큰을 넘는 3~4비트가 있으면 그것을 고르고(블록 7), 없으면 10토큰을 넘는 양자화 중에서 ISTA 2비트, NVFP4, 그 밖의 2비트 순으로 고른다. 이 항목은 그 순서의 세 번째라, 앞의 후보가 모두 느린 PC에서만 뽑힌다. 더 좋은 PC의 추천은 바뀌지 않는다.
 - **버린 대안**: Qwen3.8-27B IQ2_XS와 Inkling IQ2_S도 넣을 수 있었지만, 더 큰 PC의 선택이 낮은 품질로 옮겨 갈 수 있어 뺐다. Qwen3.5-9B 같은 새 모델은 카탈로그가 요구하는 지능 점수의 출처가 없어 넣지 않았다.
 - **엣지 케이스 / 실패 경로**: `variantLabel`은 모델 안에서 겹치면 안 된다. ISTA가 이미 `IQ2`를 쓰고 있어 같은 이름을 넣으면 엔진 빌드가 `invalid or duplicate catalog declaration`으로 멈춘다.
 - **수정 시 주의**: `models.lock.json`의 unsloth 리비전도 함께 올렸다. 같은 저장소의 Q6·Q8 첫 조각도 새 리비전을 가리킨다.
@@ -126,6 +127,23 @@ temperature: 0.5,
 - **엣지 케이스 / 실패 경로**: 지시를 넣어도 완전히 막지는 못한다. 확인 중 "time을"이 섞이고 고쳐 쓴 답이 이어진 경우가 한 번 있었다. 새 지시문을 넣고 온도만 바꿔 API로 비교했을 때(Qwen4 UD-IQ2_XXS, 한국어 질문 8개) 한자·가나·영어 등이 섞인 답은 추론 강도 Low에서 온도 1이 32개 중 27개, 0.7이 15개, 0.5가 8개, 0.3이 5개였고, High에서는 16개 중 온도 1이 11개, 0.5가 2개, 0.3이 3개였다. 0.5와 0.3의 차이는 이 표본으로 구분되지 않는다. 그래서 엔진 기본값 1에서 덜 벗어나는 0.5를 골랐다. 다른 모델과 다른 언어는 재지 않았다.
 - **수정 시 주의**: 앱 채팅에만 적용된다. 연결된 에이전트는 자기 지시문을 보낸다. 설정을 따로 저장한 모델과 기존 채팅도 바뀌지 않는다. 온도는 언어와 모델을 가리지 않고 새 채팅 전체에 적용된다.
 
+### 블록 7 — 여유가 있으면 더 정밀하게 [상태 전이]
+
+[packages/acn/src/recommendations.ts:117](../../packages/acn/src/recommendations.ts)
+
+```ts
+const comfortable = Array.sort(rungs.filter((candidate) => reaches(candidate, COMFORTABLE_TOKENS_PER_SECOND)), byTier)
+return Array.findFirst(comfortable, ({ quant }) => isFourBit(quant.name)).pipe(
+  Option.orElse(() => Array.findFirst(comfortable, ({ quant }) => isThreeBit(quant.name))),
+)
+```
+
+- **역할**: 초당 20토큰을 넘는 4비트, 없으면 3비트를 고른다. 둘 다 없으면 전과 같은 순서로 돌아간다.
+- **왜 이 방식인가**: 전에는 10토큰만 넘으면 ISTA 2비트가 항상 먼저였다. 그래서 24GB GPU에서도 Qwen3.8 27B의 4비트(32토큰) 대신 2비트(36토큰)를 권했다. 기준을 목표의 두 배로 둔 것은 속도가 추정치라 크게 빗나가도 10토큰을 지키게 하려는 것이다. 4비트에서 멈추는 것은 그 위로는 얻는 품질보다 속도, 메모리, 디스크 비용이 크다고 봤기 때문이다. 품질을 직접 재지는 않았다.
+- **버린 대안**: 기준 15와 30. 저장해 둔 23개 사양의 측정값으로 비교했다. 15는 Qwen3.8 Flash Next를 24~48GB GPU에서 16~18토큰까지 늦춘다. 30은 48GB GPU에서도 Flash Next를 2비트에 묶어 둔다.
+- **엣지 케이스 / 실패 경로**: 2비트가 훨씬 빨라도 4비트가 20토큰을 넘으면 4비트를 고른다. 8GB/64GB의 Qwen4는 53토큰에서 25토큰이 된다. 디스크가 모자란 4비트는 후보에서 먼저 빠지므로 3비트나 2비트로 내려간다.
+- **수정 시 주의**: 모델 사이의 순위는 그대로다. 어떤 양자화를 골라도 10토큰은 넘기 때문이다. 기준을 바꾸면 `docs/hardware.mdx`의 표와 `cli/src/agent-docs/topics/recommendations.md`도 고쳐야 한다.
+
 ## 4. 전체를 관통하는 결정
 
 - 사양별 표는 `docs/hardware.mdx`에만 두고 코드가 읽지 않는다. 표는 참고용이고 결정은 추천기가 한다.
@@ -136,4 +154,4 @@ temperature: 0.5,
 
 ## 6. 열린 질문
 
-- [ ] 16GB 이상 GPU와 Mac의 추천은 파일 크기로 계산한 예상이다. 해당 PC에서 `magnitude models recommend`로 확인해야 한다.
+- [ ] `docs/hardware.mdx`의 표는 이 PC(RTX 4060, RAM 16GB)에서 메모리 용량만 바꿔 추천기를 돌린 시뮬레이션이다. 규칙을 바꾼 뒤의 표는 그때 저장한 측정값에 새 규칙을 적용해 계산했다. 8GB/16GB 외의 사양은 해당 PC에서 `magnitude models recommend`로 확인해야 하고, Mac, AMD·Intel GPU, GPU가 없는 PC는 다루지 않았다.

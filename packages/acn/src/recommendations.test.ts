@@ -138,11 +138,11 @@ describe("recommendations", () => {
     expect(project([measured, rung({ id: "a:gguf:q8", storageBytes: 2 * GB, fits: false })]).complete).toBe(true)
   })
 
-  it("prefers GSQ-RCO 2-bit (ISTA-DASLab or AtomicChat) over larger quants even when NVFP4/MXFP4 and Q6 reach 10 tok/s, listing rungs smallest first", () => {
+  it("prefers GSQ-RCO 2-bit (ISTA-DASLab or AtomicChat) over larger quants that reach 10 tok/s but not 20, listing rungs smallest first", () => {
     const { models: [model] } = project([
-      rung({ id: "flash:gguf:q6", storageBytes: 170 * GB, tokensPerSecond: 20, quantName: "UD-Q6_K_XL", quantRepository: "unsloth/Flash-GGUF" }),
-      rung({ id: "flash:gguf:nvfp4", storageBytes: 129 * GB, tokensPerSecond: 30, quantName: "NVFP4", quantRepository: "magnitudedev/Flash-NVFP4-GGUF" }),
-      rung({ id: "flash:gguf:iq3", storageBytes: 85 * GB, tokensPerSecond: 35, quantName: "IQ3_S", quantRepository: "ISTA-DASLab/Flash-GSQ-RCO-GGUF" }),
+      rung({ id: "flash:gguf:q6", storageBytes: 170 * GB, tokensPerSecond: 11, quantName: "UD-Q6_K_XL", quantRepository: "unsloth/Flash-GGUF" }),
+      rung({ id: "flash:gguf:nvfp4", storageBytes: 129 * GB, tokensPerSecond: 15, quantName: "NVFP4", quantRepository: "magnitudedev/Flash-NVFP4-GGUF" }),
+      rung({ id: "flash:gguf:iq3", storageBytes: 85 * GB, tokensPerSecond: 19, quantName: "IQ3_S", quantRepository: "ISTA-DASLab/Flash-GSQ-RCO-GGUF" }),
       rung({ id: "flash:gguf:q2", storageBytes: 67 * GB, tokensPerSecond: 45, quantName: "Q2_0", quantRepository: "ISTA-DASLab/Flash-GSQ-RCO-GGUF" }),
     ])
     expect(model?.rungs).toEqual(["flash:gguf:q2", "flash:gguf:iq3", "flash:gguf:nvfp4", "flash:gguf:q6"].map(hf))
@@ -150,8 +150,8 @@ describe("recommendations", () => {
     expect(model?.meetsTarget).toBe(true)
 
     const { models: [atomic] } = project([
-      rung({ id: "ds:gguf:mxfp4", storageBytes: 433 * GB, tokensPerSecond: 20, quantName: "AD-MXFP4", quantRepository: "AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF" }),
-      rung({ id: "ds:gguf:q3", storageBytes: 375 * GB, tokensPerSecond: 25, quantName: "AD-Q3_K", quantRepository: "AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF" }),
+      rung({ id: "ds:gguf:mxfp4", storageBytes: 433 * GB, tokensPerSecond: 12, quantName: "AD-MXFP4", quantRepository: "AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF" }),
+      rung({ id: "ds:gguf:q3", storageBytes: 375 * GB, tokensPerSecond: 15, quantName: "AD-Q3_K", quantRepository: "AtomicChat/DeepSeek-V4.1-Flash-1214-GGUF" }),
       rung({ id: "ds:gguf:iq2-xxs", storageBytes: 249 * GB, tokensPerSecond: 35, quantName: "IQ2_XXS", quantRepository: "AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF" }),
     ])
     expect(atomic?.rungs).toEqual(["ds:gguf:iq2-xxs", "ds:gguf:q3", "ds:gguf:mxfp4"].map(hf))
@@ -159,10 +159,27 @@ describe("recommendations", () => {
     expect(atomic?.meetsTarget).toBe(true)
   })
 
-  it("prefers native 4-bit (NVFP4/MXFP4) when there is no ISTA 2-bit, falling back to 2-bit when NVFP4 does not fit or is too slow", () => {
+  it("chooses the most precise rung up to 4-bit that reaches 20 tok/s", () => {
+    const choose = (speeds: { iq2: number; iq3: number; q4: number; nvfp4: number; q6: number }, options: { freeBytes?: number } = {}) => project([
+      rung({ id: "moe:gguf:iq2", storageBytes: 10 * GB, tokensPerSecond: speeds.iq2, quantName: "IQ2_S", quantRepository: "ISTA-DASLab/Moe-GSQ-RCO-GGUF" }),
+      rung({ id: "moe:gguf:iq3", storageBytes: 15 * GB, tokensPerSecond: speeds.iq3, quantName: "IQ3_S", quantRepository: "ISTA-DASLab/Moe-GSQ-RCO-GGUF" }),
+      rung({ id: "moe:gguf:q4", storageBytes: 20 * GB, tokensPerSecond: speeds.q4 }),
+      rung({ id: "moe:gguf:nvfp4", storageBytes: 21 * GB, tokensPerSecond: speeds.nvfp4 }),
+      rung({ id: "moe:gguf:q6", storageBytes: 30 * GB, tokensPerSecond: speeds.q6 }),
+    ], options).models[0]?.chosen
+    const fast = { iq2: 90, iq3: 80, q4: 70, nvfp4: 60, q6: 50 }
+    expect(choose(fast)).toEqual(Option.some(hf("moe:gguf:nvfp4")))
+    expect(choose({ ...fast, nvfp4: 19 })).toEqual(Option.some(hf("moe:gguf:q4")))
+    expect(choose({ ...fast, nvfp4: 19, q4: 19 })).toEqual(Option.some(hf("moe:gguf:iq3")))
+    expect(choose({ ...fast, nvfp4: 19, q4: 19, iq3: 20 })).toEqual(Option.some(hf("moe:gguf:iq3")))
+    expect(choose({ iq2: 90, iq3: 19, q4: 19, nvfp4: 19, q6: 19 })).toEqual(Option.some(hf("moe:gguf:iq2")))
+    expect(choose(fast, { freeBytes: 16 * GB })).toEqual(Option.some(hf("moe:gguf:iq3")))
+  })
+
+  it("below 20 tok/s, prefers native 4-bit (NVFP4/MXFP4) when there is no ISTA 2-bit, falling back to 2-bit when NVFP4 does not fit or is too slow", () => {
     const glm = (nvfp4: Partial<RungFixture>) => [
       rung({ id: "glm:gguf:iq2", storageBytes: 103 * GB, tokensPerSecond: 25, quantName: "UD-IQ2_XXS", quantRepository: "unsloth/GLM-GGUF" }),
-      rung({ id: "glm:gguf:iq3", storageBytes: 122 * GB, tokensPerSecond: 20, quantName: "UD-IQ3_XXS", quantRepository: "unsloth/GLM-GGUF" }),
+      rung({ id: "glm:gguf:iq3", storageBytes: 122 * GB, tokensPerSecond: 19, quantName: "UD-IQ3_XXS", quantRepository: "unsloth/GLM-GGUF" }),
       rung({ id: "glm:gguf:nvfp4", storageBytes: 187 * GB, tokensPerSecond: 18, quantName: "NVFP4", quantRepository: "magnitudedev/GLM-GGUF", ...nvfp4 }),
     ]
     expect(project(glm({})).models[0]?.chosen).toEqual(Option.some(hf("glm:gguf:nvfp4")))
@@ -170,11 +187,11 @@ describe("recommendations", () => {
     expect(project(glm({ streamed: true, tokensPerSecond: 2 })).models[0]?.chosen).toEqual(Option.some(hf("glm:gguf:iq2")))
   })
 
-  it("picks 2-bit on Unsloth-only Q2–Q6 ladders and smallest (Q4) on Q4–Q8 ladders", () => {
+  it("picks 2-bit on Unsloth-only Q2–Q6 ladders when Q4 is below 20 tok/s, and Q4 rather than more bits on Q4–Q8 ladders", () => {
     const { models: [moe] } = project([
       rung({ id: "moe:gguf:q2", storageBytes: 14 * GB, tokensPerSecond: 40 }),
-      rung({ id: "moe:gguf:q4", storageBytes: 24 * GB, tokensPerSecond: 30 }),
-      rung({ id: "moe:gguf:q6", storageBytes: 34 * GB, tokensPerSecond: 20 }),
+      rung({ id: "moe:gguf:q4", storageBytes: 24 * GB, tokensPerSecond: 18 }),
+      rung({ id: "moe:gguf:q6", storageBytes: 34 * GB, tokensPerSecond: 12 }),
     ])
     expect(moe?.chosen).toEqual(Option.some(hf("moe:gguf:q2")))
 
