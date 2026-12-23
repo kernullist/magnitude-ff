@@ -20,7 +20,6 @@ import {
   ReleaseManifestSchema,
   type ReleaseArtifact,
 } from "../src/contracts"
-import { ACN_COORDINATION_REVISION } from "@magnitudedev/version"
 import releasePlan from "../release-plan.json"
 import {
   acnArchive,
@@ -96,7 +95,7 @@ const expectedArtifacts = new Map<string, string>([
     [`cli-only-${host.id}`, cliOnlyArchive(host.id)] as const,
     ...(host.id === "darwin-arm64" || host.id === "darwin-x64" ? [[`desktop-${host.id}`, desktopInstaller(host.id)] as const, [`desktop-update-${host.id}`, desktopUpdateArchive(host.id)] as const] : []),
     ...(host.id === "linux-arm64-gnu" || host.id === "linux-x64-gnu"
-      ? linuxPackageFormats(host.id === "linux-arm64-gnu" ? "arm64" : "x64").map(format => [`desktop-${host.id}-${format}`, linuxDesktopInstaller(host.id as "linux-arm64-gnu" | "linux-x64-gnu", format, version, ACN_COORDINATION_REVISION)] as const)
+      ? linuxPackageFormats(host.id === "linux-arm64-gnu" ? "arm64" : "x64").map(format => [`desktop-${host.id}-${format}`, linuxDesktopInstaller(host.id as "linux-arm64-gnu" | "linux-x64-gnu", format, version, releasePlan.revision)] as const)
       : []),
     ...(host.id === "windows-arm64-msvc" || host.id === "windows-x64-msvc" ? [[`desktop-${host.id}`, windowsDesktopInstaller(host.id, version)] as const] : []),
   ]),
@@ -133,7 +132,7 @@ const validateLayout = async (
       const format = linuxPackageFormats(host === "linux-arm64-gnu" ? "arm64" : "x64").find(format => artifact.id === `desktop-${host}-${format}`)
       if (format === undefined) throw new Error(`Unexpected Linux desktop artifact ${artifact.id}`)
       await Effect.runPromise(validateLinuxDesktopInstaller({
-        file: archive, format, arch: host === "linux-arm64-gnu" ? "arm64" : "x64", version, revision: ACN_COORDINATION_REVISION,
+        file: archive, format, arch: host === "linux-arm64-gnu" ? "arm64" : "x64", version, revision: releasePlan.revision,
       }).pipe(Effect.provide(BunContext.layer)))
       return
     }
@@ -279,7 +278,7 @@ if (!/^[a-f0-9]{40}$/.test(sourceCommit)) {
 const manifest = Schema.decodeUnknownSync(ReleaseManifestSchema)({
   schemaVersion: 2,
   version,
-  acnRevision: ACN_COORDINATION_REVISION,
+  acnRevision: releasePlan.revision,
   tag: releaseTag(version),
   sourceCommit,
   rpc: releasePlan.rpc,

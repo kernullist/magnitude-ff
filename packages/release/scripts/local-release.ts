@@ -9,7 +9,6 @@ import {
   type ReleaseArtifact,
   type ReleaseManifest,
 } from "../src/contracts"
-import { ACN_COORDINATION_REVISION } from "@magnitudedev/version"
 import {
   acnArchive,
   cliArchive,
@@ -265,7 +264,7 @@ export const buildLocalRelease: Effect.Effect<
   const manifest = {
     schemaVersion: 2,
     version,
-    acnRevision: ACN_COORDINATION_REVISION,
+    acnRevision: releasePlan.revision,
     rpc: releasePlan.rpc,
     plugins: yield* Schema.decodeUnknown(ReleaseManifestSchema.fields.plugins)([]).pipe(Effect.mapError(error => localReleaseFailure(`Invalid plugin inventory: ${String(error)}`))),
     tag: releaseTag(version),

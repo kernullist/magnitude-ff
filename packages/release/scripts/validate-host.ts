@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect"
 import { BunContext } from "@effect/platform-bun"
 import { validateLinuxDesktopInstaller } from "./build/desktop-linux"
 import { linuxPackageFormats } from "../src/linux-package"
-import { ACN_COORDINATION_REVISION } from "@magnitudedev/version"
+import releasePlan from "../release-plan.json"
 import { ReleaseArtifactSchema } from "../src/contracts"
 import { acnArchive, cliArchive, cliOnlyArchive, hostById, icnBaseArchive, type HostId } from "../src/targets"
 import { smokeHostArchives } from "./build/host"
@@ -39,7 +39,7 @@ if (hostId === "linux-arm64-gnu" || hostId === "linux-x64-gnu") {
   for (const format of linuxPackageFormats(hostId === "linux-arm64-gnu" ? "arm64" : "x64")) {
     const installer = artifacts.find(value => value.id === `desktop-${hostId}-${format}`)!
     await Effect.runPromise(validateLinuxDesktopInstaller({ file: resolve(root, installer.filename), format,
-      arch: hostId === "linux-arm64-gnu" ? "arm64" : "x64", version, revision: ACN_COORDINATION_REVISION,
+      arch: hostId === "linux-arm64-gnu" ? "arm64" : "x64", version, revision: releasePlan.revision,
     }).pipe(Effect.provide(BunContext.layer)))
   }
 }

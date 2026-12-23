@@ -55,8 +55,9 @@ import {
 } from "./common"
 import { buildInferenceBinary, type InferenceBuild } from "../../../../inference/scripts/compile"
 import { smokeInstallation } from "../../../../inference/scripts/smoke"
-import { ACN_COORDINATION_REVISION } from "@magnitudedev/version"
-import { MAGNITUDE_RPC_VERSION } from "@magnitudedev/acn-protocol"
+// The plan itself, not the constants generated from it: this module loads before the build generates them,
+// so they would still hold what a development run left behind.
+import releasePlan from "../../release-plan.json"
 import { appleRequirement } from "../../src/trust"
 import { ACN_EXECUTABLE_NAME } from "../../src/executables"
 import {
@@ -174,7 +175,7 @@ export const smokeHostArchives = async (
         Number((await run([
           resolve(acnRoot, acnExecutableRelativePath(host.id)),
           "coordination-revision",
-        ])).trim()) !== ACN_COORDINATION_REVISION
+        ])).trim()) !== releasePlan.revision
       ) throw new Error(`${host.id} ACN archive returned the wrong coordination revision`)
       if (!(await run([
         resolve(acnRoot, acnExecutableRelativePath(host.id)),
@@ -195,7 +196,7 @@ export const smokeHostArchives = async (
         await runAppleBuild(validateDesktopDistribution({
           image: resolve(dirname(acnArchivePath), desktopInstaller(Schema.decodeUnknownSync(Schema.Literal("darwin-arm64", "darwin-x64"))(host.id))),
           updateArchive: resolve(dirname(acnArchivePath), desktopUpdateArchive(Schema.decodeUnknownSync(Schema.Literal("darwin-arm64", "darwin-x64"))(host.id))),
-          version, revision: ACN_COORDINATION_REVISION, rpcVersion: MAGNITUDE_RPC_VERSION, inferenceInstallation: declaration,
+          version, revision: releasePlan.revision, rpcVersion: releasePlan.rpc.version, inferenceInstallation: declaration,
           skipLifecycle: options?.skipDesktopLifecycle,
         }))
         await run([resolve(cliRoot, "bin/magnitude-cli"), "native-runtime-check"])
@@ -418,7 +419,7 @@ export const buildHostArtifacts = async (
         })(),
         (async () => {
           const appRoot = resolve(output, ".app-build")
-          const app = await runAppleBuild(buildMacApp(appRoot, acn, version, ACN_COORDINATION_REVISION))
+          const app = await runAppleBuild(buildMacApp(appRoot, acn, version, releasePlan.revision))
           const notarization = await runAppleBuild(notarizeAppleUnit("app", output, [app, resolve(PROJECT_ROOT, "bin/apple-inputs/acn")]))
           if ((await runAppleBuild(appleSigning)).mode === "developer-id") {
             await runAppleBuild(appleCommand("/usr/bin/xcrun", "stapler", "staple", app))
@@ -432,7 +433,7 @@ export const buildHostArtifacts = async (
           const inference = await bundledInference()
           const packages = await runAppleBuild(buildDesktopApplication({
             service: acn, cli, outputDirectory: resolve(output, ".desktop-build"),
-            version, revision: ACN_COORDINATION_REVISION, target: { platform: "darwin", arch }, inference,
+            version, revision: releasePlan.revision, target: { platform: "darwin", arch }, inference,
           }))
           if (packages.length !== 1) throw new Error("Desktop packaging did not produce exactly one host application")
           return runAppleBuild(buildDesktopDmg({ app: resolve(packages[0]!, "Magnitude.app"), output, host: darwinHost }))
@@ -462,13 +463,13 @@ export const buildHostArtifacts = async (
         bundledInference().then(inference => Effect.runPromise(Effect.gen(function* () {
           const applications = yield* buildDesktopApplication({
             service: acn, cli, outputDirectory: resolve(output, ".desktop-build"),
-            version, revision: ACN_COORDINATION_REVISION, target: { platform: "linux", arch }, inference,
+            version, revision: releasePlan.revision, target: { platform: "linux", arch }, inference,
           })
           if (applications.length !== 1) return yield* new DesktopBuildFailed({ message: "Desktop packaging did not produce exactly one Linux application" })
           const installers = yield* Effect.forEach(
             linuxPackageFormats(arch),
             (format) => buildLinuxDesktopInstaller({
-              app: applications[0]!, output, arch, format, version, revision: ACN_COORDINATION_REVISION,
+              app: applications[0]!, output, arch, format, version, revision: releasePlan.revision,
             }),
             { concurrency: "unbounded" },
           )
@@ -506,12 +507,12 @@ export const buildHostArtifacts = async (
       const installer = await Effect.runPromise(Effect.gen(function* () {
         const applications = yield* buildDesktopApplication({
           service: acn, cli, outputDirectory: resolve(output, ".desktop-build", "application"),
-          version, revision: ACN_COORDINATION_REVISION, target: { platform: "win32", arch }, inference,
+          version, revision: releasePlan.revision, target: { platform: "win32", arch }, inference,
         })
         if (applications.length !== 1) return yield* new DesktopBuildFailed({ message: "Desktop packaging did not produce exactly one Windows application" })
         return yield* buildWindowsDesktopInstaller({
           app: applications[0]!, guard, makensis: "makensis.exe", version,
-          revision: ACN_COORDINATION_REVISION, output, host: windowsHost,
+          revision: releasePlan.revision, output, host: windowsHost,
         })
       }).pipe(Effect.provide(BunContext.layer)))
       const cliOnly = await runAppleBuild(stageCliOnlyPayload({ host, cli, service: acn, stage: resolve(output, ".cli-only"), output }))
