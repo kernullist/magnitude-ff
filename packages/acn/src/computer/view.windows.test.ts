@@ -10,7 +10,6 @@ import { Effect, Fiber, Layer, Option, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { AcnOwner } from "../application-owner"
 import { AcnChanges } from "../changes"
-import { AcnServiceLifecycle, type AcnServiceLifecycleApi } from "../service-lifecycle"
 import { controllerPackage } from "./package"
 import { ComputerView, ComputerViewLive } from "./view"
 
@@ -39,7 +38,6 @@ describe.runIf(process.platform === "win32" && existsSync(executable) && existsS
         ownerState: Stream.make({ owner: "Desktop" as const, capabilities: ["ConfirmComputerView" as const], updates: Option.none(), loginStartup: Option.none() }),
         request: () => Effect.succeed({ _tag: "Done" as const }),
       }),
-      Layer.succeed(AcnServiceLifecycle, { awaitStopping: Effect.never } as unknown as AcnServiceLifecycleApi),
     )))
     try {
       await Effect.runPromise(Effect.gen(function* () {

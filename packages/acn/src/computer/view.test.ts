@@ -1,10 +1,10 @@
-import { Deferred, Effect, Fiber, Option, Ref, Schema, TestClock, TestContext } from "effect"
+import { Deferred, Duration, Effect, Fiber, Option, Ref, Schema, TestClock, TestContext } from "effect"
 import { describe, expect, it } from "vitest"
 import { MessageId, SessionId } from "@magnitudedev/acn-protocol"
 import { type Controller, ControllerFailed, understood } from "./controller"
 import { Node, Root } from "./screen"
 import type { TerminalText } from "./terminal"
-import { type ComputerHost, makeAllowances, makeComputerSessions } from "./view"
+import { askPerson, type ComputerHost, makeAllowances, makeComputerSessions } from "./view"
 
 const root = (id: string, title: string, pid: number) => Schema.decodeUnknownSync(Root)({
   root_id: id, kind: "window", title, pid, bounds: { width: 10, height: 10 }, transient: false, capabilities: ["semantic_observe"],
@@ -205,6 +205,20 @@ describe("a controller that stops answering during a read", () => {
     })))
     expect(asked).toEqual(["run1:run1"])
   })))
+})
+
+describe("the question at the computer", () => {
+  it("is withdrawn when cut short, without waiting long for an app that does not reply", async () => {
+    const asked: string[] = []
+    const elapsed = await Effect.runPromise(Effect.gen(function* () {
+      const question = yield* Effect.fork(askPerson({ request: (request) => Effect.zipRight(Effect.sync(() => { asked.push(request._tag) }), Effect.never) }))
+      yield* Effect.sleep("20 millis")
+      const [duration] = yield* Effect.timed(Fiber.interrupt(question))
+      return Duration.toMillis(duration)
+    }).pipe(Effect.timeout("4 seconds")))
+    expect(asked).toEqual(["ConfirmComputerView", "WithdrawComputerView"])
+    expect(elapsed).toBeLessThan(3_000)
+  })
 })
 
 describe("allowances", () => {

@@ -1,7 +1,9 @@
-import { Effect, Option, Stream } from "effect"
+import { Deferred, Effect, Fiber, Option, Ref, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { chatMessages, runningResponse } from "@magnitudedev/acn-protocol"
 import type { ToolResult } from "../computer/view"
+import { InferenceActivity } from "../inference-activity"
+import { AcnServiceLifecycle } from "../service-lifecycle"
 import { done, newChat, payload, serviceFixture, text, textOf, toolCall } from "./chat.test-support"
 import { droppedResults } from "./request"
 import { ChatService } from "./service"
@@ -176,6 +178,76 @@ describe("tools in a chat", () => {
       expect(response.end.value.outcome).toEqual({ _tag: "stopped", by: "user" })
       expect(Option.isNone(response.content[0].outcome)).toBe(true)
     }))
+  })
+
+  it("ends at once when the service shuts down while a tool runs", async () => {
+    const fixture = await Effect.runPromise(serviceFixture(turns([...toolCall("a", "list_windows", "{}"), done("tool_calls")]), undefined, () => Effect.never))
+    const first = payload(newChat())
+    fixture.allowed.add(first.responseId)
+    await fixture.run(Effect.gen(function* () {
+      const chat = yield* ChatService
+      yield* chat.start(first)
+      yield* chat.watch(first.chatId).pipe(Stream.takeUntil((update) => JSON.stringify(update).includes('"callId"')), Stream.runDrain)
+      // Before the service drains, which it does only for some reasons and after telling its clients.
+      yield* (yield* AcnServiceLifecycle).beginStopping({ reason: "icn-exited" })
+      const response = yield* ended(first.chatId).pipe(Effect.timeout("3 seconds"))
+      expect(response.end.value.outcome).toEqual({ _tag: "stopped", by: "shutdown" })
+      expect(Option.isNone(response.content[0].outcome)).toBe(true)
+    }))
+    expect(fixture.requests).toHaveLength(1)
+  })
+
+  it("starts no look once the service shuts down, but lets an answer being written finish", async () => {
+    for (const [rest, outcome] of [
+      [[...toolCall("a", "list_windows", "{}"), done("tool_calls")], { _tag: "stopped", by: "shutdown" }],
+      [[text(" there."), done()], { _tag: "finished", finishReason: "stop" }],
+    ] as const) {
+      let ran = 0
+      const resume = await Effect.runPromise(Deferred.make<void>())
+      const fixture = await Effect.runPromise(serviceFixture(
+        () => Stream.concat(Stream.make(text("Hello")), Stream.unwrap(Effect.as(Deferred.await(resume), Stream.fromIterable(rest)))),
+        undefined,
+        () => Effect.sync(() => { ran += 1; return looked }),
+      ))
+      const first = payload(newChat())
+      fixture.allowed.add(first.responseId)
+      await fixture.run(Effect.gen(function* () {
+        const chat = yield* ChatService
+        yield* chat.start(first)
+        yield* chat.watch(first.chatId).pipe(Stream.takeUntil((update) => JSON.stringify(update).includes("Hello")), Stream.runDrain)
+        yield* (yield* AcnServiceLifecycle).beginStopping({ reason: "administrative" })
+        const draining = yield* Effect.fork((yield* InferenceActivity).drain("3 seconds"))
+        yield* Effect.sleep("50 millis")
+        expect(Option.isNone(yield* Fiber.poll(draining))).toBe(true)
+        yield* Deferred.succeed(resume, undefined)
+        expect(yield* Fiber.join(draining)).toEqual({ drained: true, remaining: 0 })
+        const response = yield* ended(first.chatId)
+        expect(response.end.value.outcome).toEqual(outcome)
+        expect(response.content.filter((part: any) => part._tag === "tool")).toEqual([])
+      }))
+      expect(ran).toBe(0)
+      expect(fixture.requests).toHaveLength(1)
+    }
+  })
+
+  it("starts no further turn when the service stops just as a look ends", async () => {
+    const fixture = await Effect.runPromise(serviceFixture(turns([...toolCall("a", "list_windows", "{}"), done("tool_calls")], [text("Late."), done()]), undefined, () => Effect.succeed(looked)))
+    const first = payload(newChat())
+    fixture.allowed.add(first.responseId)
+    await fixture.run(Effect.gen(function* () {
+      const chat = yield* ChatService
+      const lifecycle = yield* AcnServiceLifecycle
+      // While the look's end is recorded: the look itself is over, and the next turn has not begun.
+      yield* Ref.set(fixture.memory.failing, (commit) => {
+        if (Option.exists(commit, (events) => events.some(({ _tag }) => _tag === "tool_ended"))) Effect.runSync(lifecycle.beginStopping({ reason: "administrative" }))
+        return false
+      })
+      yield* chat.start(first)
+      const response = yield* ended(first.chatId)
+      expect(response.end.value.outcome).toEqual({ _tag: "stopped", by: "shutdown" })
+      expect(response.content[0].outcome.value._tag).toBe("succeeded")
+    }))
+    expect(fixture.requests).toHaveLength(1)
   })
 })
 

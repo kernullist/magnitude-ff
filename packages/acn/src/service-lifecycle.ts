@@ -11,7 +11,7 @@ import {
 } from "@magnitudedev/acn-protocol"
 import type { HardwareSnapshot, ModelInstancesSnapshot } from "@magnitudedev/icn-protocol/schemas"
 import { HttpServerRequest, HttpServerResponse } from "@effect/platform"
-import { Context, Deferred, Effect, Layer, Option, SubscriptionRef, Stream, type Scope } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, Option, SubscriptionRef, Stream, type Scope } from "effect"
 
 export type AcnRpcApplication = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -51,6 +51,12 @@ export interface AcnServiceLifecycleApi {
   ) => Effect.Effect<void>
   readonly beginStopping: (request: AcnStopRequest) => Effect.Effect<boolean>
   readonly awaitStopping: Effect.Effect<AcnStopping>
+  /**
+   * Runs one step of work that a stopping service must neither start nor wait for: none once the service
+   * is stopping, for any reason, when the step is not started, or is interrupted. Either way, and when the
+   * caller is interrupted, it returns only once the step has ended, its cleanup included.
+   */
+  readonly unlessStopping: <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<Option.Option<A>, E, R>
 }
 
 export class AcnServiceLifecycle extends Context.Tag("AcnServiceLifecycle")<
@@ -194,6 +200,19 @@ export const makeAcnServiceLifecycle = (): Effect.Effect<AcnServiceLifecycleApi,
       becomeReady,
       beginStopping,
       awaitStopping: Deferred.await(stopping),
+      // Not a race of the step itself: a race that is interrupted does not wait for what it raced to end.
+      unlessStopping: (step) => Effect.flatMap(Deferred.isDone(stopping), (begun) => begun
+        ? Effect.succeedNone
+        : Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+          const running = yield* Effect.fork(restore(step))
+          const end = yield* restore(Effect.raceFirst(
+            Effect.asSome(Fiber.await(running)),
+            Effect.as(Deferred.await(stopping), Option.none()),
+          )).pipe(Effect.onInterrupt(() => Fiber.interrupt(running)))
+          if (Option.isSome(end)) return Option.some(yield* end.value)
+          yield* Fiber.interrupt(running)
+          return Option.none()
+        }))),
     })
   })
 

@@ -16,6 +16,7 @@ import {
 import type * as Native from "@magnitudedev/icn-protocol/schemas"
 import { type ChatStoreError, isChatStoreError } from "@magnitudedev/storage"
 import { InferenceActivity } from "../inference-activity"
+import { AcnServiceLifecycle } from "../service-lifecycle"
 import { ServingUsage, ServingUsageRecord } from "../serving-usage"
 import { ChatAttachmentReader, ChatEngine, ResponseActivity, storageFailed } from "./engine"
 import { isResponse, Transcript } from "./folds"
@@ -179,6 +180,9 @@ class OutputNotRecorded extends Data.TaggedError("OutputNotRecorded")<{
   readonly error: Extract<ResponseFailure, { readonly _tag: "storage" }>
 }> {}
 
+/** The service began to stop before the response could look at the computer again. */
+class ShuttingDown extends Data.TaggedError("ShuttingDown")<{}> {}
+
 /** How an interruption ends the response: a stop or a shutdown, or nothing to record for a removed chat. */
 const interrupted = (interruption: WorkerInterruption): Option.Option<ResponseOutcome> => {
   switch (interruption._tag) {
@@ -211,6 +215,7 @@ export const Generation = ChatEngine.Worker.define({
       const inference = yield* ChatInference
       const attachmentReader = yield* ChatAttachmentReader
       const activity = yield* InferenceActivity
+      const lifecycle = yield* AcnServiceLifecycle
       const servingUsage = yield* ServingUsage
       const computerView = yield* ComputerView
       const { responseId } = started
@@ -309,6 +314,12 @@ export const Generation = ChatEngine.Worker.define({
         }
       }))
 
+      // A shutdown lets an answer being written finish, but no look at the computer may start or go on once it began.
+      const beforeShutdown = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.flatMap(
+        lifecycle.unlessStopping(step),
+        Option.match({ onNone: () => Effect.fail(new ShuttingDown()), onSome: Effect.succeed }),
+      )
+
       // Runs the tools a turn called, recording each call and how it ended. What a tool returned stays in memory.
       const results = new Map<string, string>()
       let failures = 0
@@ -324,7 +335,7 @@ export const Generation = ChatEngine.Worker.define({
           yield* emit({ _tag: "tool_requested", time: date(yield* now), responseId, callId, tool: call.tool, arguments: call.arguments }).pipe(Effect.catchAll(outputNotRecorded))
           const result: ToolResult = calls.length > 1
             ? { _tag: "failed", message: "Several looks were asked for at once, so none was made.", advice: "Call one tool at a time." }
-            : yield* session.run(call.tool, call.arguments)
+            : yield* beforeShutdown(session.run(call.tool, call.arguments))
           const outcome: ToolOutcome = result._tag === "succeeded" ? { _tag: "succeeded", summary: result.summary } : { _tag: "failed", message: result.message }
           succeeded ||= result._tag === "succeeded"
           results.set(callId, result._tag === "succeeded" ? result.content : `Error: ${result.message} ${result.advice}`.trim())
@@ -370,7 +381,9 @@ export const Generation = ChatEngine.Worker.define({
           }).pipe(Effect.mapError(() => requestRejected)))
           // A turn cut short may hold half a call, so only one that ended by calling tools runs them.
           if (answerNow || !Option.contains(observed.finishReason, "tool_calls") || observed.calls.size === 0) return
+          yield* beforeShutdown(Effect.void)
           yield* runTools(session)
+          yield* beforeShutdown(Effect.void)
           observed.finishReason = Option.none()
           observed.earlier = observed.report
         }
@@ -392,6 +405,7 @@ export const Generation = ChatEngine.Worker.define({
         Effect.catchTags({
           InferenceFailed: (failure) => Effect.succeed(Option.some(failed(failure.error))),
           OutputNotRecorded: (failure) => Effect.succeed(Option.some(failed(failure.error))),
+          ShuttingDown: () => Effect.succeed(Option.some<ResponseOutcome>({ _tag: "stopped", by: "shutdown" })),
         }),
         Effect.catchAllCause((cause) => Cause.isInterruptedOnly(cause)
           ? Effect.flatMap(interruption, Option.match({

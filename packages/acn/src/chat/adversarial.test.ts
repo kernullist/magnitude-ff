@@ -17,6 +17,7 @@ import { ChatStore } from "@magnitudedev/storage"
 import type * as Native from "@magnitudedev/icn-protocol/schemas"
 import { AcnChanges } from "../changes"
 import { InferenceActivity, InferenceActivityLive } from "../inference-activity"
+import { AcnServiceLifecycleLive } from "../service-lifecycle"
 import { ServingUsage, type ServingUsageRecord } from "../serving-usage"
 import {
   done,
@@ -64,6 +65,7 @@ const makeFixture = (options: {
     Layer.succeed(ChatStore, memory.store),
     Layer.succeed(AcnChanges, { publish: (change) => Effect.sync(() => { changes.push(change) }), stream: Stream.empty }),
     InferenceActivityLive,
+    AcnServiceLifecycleLive,
     Layer.succeed(ServingUsage, {
       record: options.record ?? ((record) => Effect.sync(() => { usage.push(record) })),
       read: () => Effect.die("Unused"),

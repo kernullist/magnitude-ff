@@ -35,6 +35,7 @@ import { BunFileSystem, BunPath } from "@effect/platform-bun"
 import * as Native from "@magnitudedev/icn-protocol/schemas"
 import { AcnChanges } from "../changes"
 import { InferenceActivity, InferenceActivityLive } from "../inference-activity"
+import { AcnServiceLifecycle, AcnServiceLifecycleLive } from "../service-lifecycle"
 import { ServingUsage, type ServingUsageRecord } from "../serving-usage"
 import { ChatAttachmentReader } from "./engine"
 import { ChatInference } from "./inference"
@@ -312,6 +313,7 @@ export const scriptedInference = (generate: Generate, look: ComputerSession["run
   const usage: ServingUsageRecord[] = []
   const layer = Layer.mergeAll(
     InferenceActivityLive,
+    AcnServiceLifecycleLive,
     Layer.succeed(ChatAttachmentReader, {
       read: () => Effect.succeed(new Map()),
     }),
@@ -341,7 +343,7 @@ const fixtureOver = (generate: Generate, store: Layer.Layer<ChatStore>, look?: C
     inference.layer
   )
   const layer = ChatServiceLive.pipe(Layer.provideMerge(deps))
-  const run = <A, E>(effect: Effect.Effect<A, E, ChatService | ChatStore | InferenceActivity | Scope.Scope>) =>
+  const run = <A, E>(effect: Effect.Effect<A, E, ChatService | ChatStore | InferenceActivity | AcnServiceLifecycle | Scope.Scope>) =>
     Effect.runPromise(Effect.scoped(effect.pipe(Effect.provide(layer))))
   return { run, changes, ...inference }
 })

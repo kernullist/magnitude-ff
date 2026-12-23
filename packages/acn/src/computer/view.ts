@@ -6,8 +6,8 @@ import { GlobalStorage } from "@magnitudedev/storage"
 import { nativeWindowsJobOwnerLayer, nativeWindowsPrivatePipesLayer } from "@magnitudedev/utils/windows-native"
 import { Clock, Context, Duration, Effect, Either, ExecutionStrategy, Exit, Layer, Option, Ref, Schedule, Schema, Scope, Stream } from "effect"
 import { AcnOwner } from "../application-owner"
+import type { AcnOwnerControl } from "../owned-control"
 import { AcnChanges } from "../changes"
-import { AcnServiceLifecycle } from "../service-lifecycle"
 import { type Controller, ControllerFailed, startController } from "./controller"
 import { controllerInstallation, controllerPackage } from "./package"
 import { describeTerminal, describeWindow, describeWindows, isReadableWindow, isTerminal, lacksPage, mayShow, programName, type Root } from "./screen"
@@ -260,13 +260,31 @@ export const makeAllowances = Effect.map(Ref.make<ReadonlyMap<string, number>>(n
   }
 })
 
+/** Asks the person at the computer, through the desktop app; none when nobody could be asked. A question cut short is withdrawn. */
+export const askPerson = (owner: Pick<AcnOwnerControl, "request">): ComputerHost["confirm"] => Effect.gen(function* () {
+  const requestId = randomUUID()
+  // Detached, and interruptible, so that its time limit works in the cleanup it runs in: an app that
+  // does not reply must not keep a response from ending.
+  const withdraw = owner.request({ _tag: "WithdrawComputerView", requestId }).pipe(
+    Effect.disconnect,
+    Effect.interruptible,
+    Effect.timeout("2 seconds"),
+    Effect.ignore,
+  )
+  return yield* owner.request({ _tag: "ConfirmComputerView", requestId }).pipe(
+    Effect.map((reply) => reply._tag === "Done" ? Option.some(true) : reply._tag === "Declined" ? Option.some(false) : Option.none<boolean>()),
+    Effect.orElseSucceed(() => Option.none<boolean>()),
+    Effect.onInterrupt(() => withdraw),
+    Effect.timeoutTo({ duration: CONFIRMATION_LIMIT, onTimeout: () => Option.some(false), onSuccess: (answer) => answer }),
+  )
+})
+
 const supported = process.platform === "win32" && process.arch === "x64"
 
 export const ComputerViewLive = Layer.scoped(ComputerView, Effect.gen(function* () {
   const storage = yield* GlobalStorage
   const owner = yield* AcnOwner
   const changes = yield* AcnChanges
-  const lifecycle = yield* AcnServiceLifecycle
   // These alone: the whole context also holds this layer's scope, and providing that would make
   // whatever is started for a response last as long as the service.
   const context = Context.pick(FileSystem.FileSystem, Path.Path, HttpClient.HttpClient)(
@@ -341,21 +359,8 @@ export const ComputerViewLive = Layer.scoped(ComputerView, Effect.gen(function* 
     return yield* Effect.provide(startController(executable, root), owned)
   }).pipe(Effect.provide(context))
 
-  const confirm = Effect.gen(function* () {
-    const requestId = randomUUID()
-    const withdraw = owner.request({ _tag: "WithdrawComputerView", requestId }).pipe(Effect.ignore, Effect.timeout("2 seconds"), Effect.ignore)
-    return yield* owner.request({ _tag: "ConfirmComputerView", requestId }).pipe(
-      Effect.map((reply) => reply._tag === "Done" ? Option.some(true) : reply._tag === "Declined" ? Option.some(false) : Option.none<boolean>()),
-      Effect.orElseSucceed(() => Option.none<boolean>()),
-      Effect.onInterrupt(() => withdraw),
-      Effect.timeoutTo({ duration: CONFIRMATION_LIMIT, onTimeout: () => Option.some(false), onSuccess: (answer) => answer }),
-      // A service that is stopping waits for running responses, not for a person.
-      Effect.raceFirst(Effect.as(lifecycle.awaitStopping, Option.some(false))),
-    )
-  })
-
   const session = yield* makeComputerSessions({
-    confirm,
+    confirm: askPerson(owner),
     controller,
     executable: processExecutable,
     terminal: terminalText,
