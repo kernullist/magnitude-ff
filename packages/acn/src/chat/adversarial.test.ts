@@ -35,6 +35,8 @@ import {
   started,
   text,
   thought,
+  computerView,
+  textOf,
 } from "./chat.test-support"
 import { ChatInference, InferenceFailed } from "./inference"
 import { ChatService, ChatServiceLive } from "./service"
@@ -67,6 +69,7 @@ const makeFixture = (options: {
       read: () => Effect.die("Unused"),
     }),
     Layer.succeed(ChatInference, { models: Effect.succeed(served([servedModel])), generate }),
+    computerView(new Set(), () => Effect.die("Unused")),
   )
   const layer = ChatServiceLive.pipe(Layer.provideMerge(deps))
   const run = <A, E>(effect: Effect.Effect<A, E, ChatService | InferenceActivity | Scope.Scope>) =>
@@ -410,7 +413,7 @@ describe("adversarial: failures", () => {
       expect(end.outcome).toMatchObject({ _tag: "failed", error: { _tag: "inference", code: "overloaded" } })
       const snapshot = yield* snapshotOf(service, chatId)
       if (snapshot._tag !== "snapshot") return yield* Effect.dieMessage("snapshot")
-      expect(lastResponse(snapshot.messages).content.map((p) => [p._tag, p.text])).toEqual([["reasoning", "ab"], ["text", "cd"]])
+      expect(lastResponse(snapshot.messages).content.map((p) => [p._tag, textOf(p)])).toEqual([["reasoning", "ab"], ["text", "cd"]])
       expect(snapshot.live).toEqual(Option.none())
     }))
   })
@@ -558,7 +561,7 @@ describe("adversarial: watch", () => {
         const shown = new Map<MessageId, string>()
         for (const message of chatMessages(open)) {
           if (message._tag !== "assistant") continue
-          const all = message.content.map((p) => p.text).join("")
+          const all = message.content.map((p) => textOf(p)).join("")
           shown.set(message.id, all)
           if (!finals.get(message.id)!.startsWith(all)) violations.push(`${all} is not a prefix ${context}`)
           if (all.length < (lastShown.get(message.id)?.length ?? 0)) violations.push(`${all} shrank ${context}`)
@@ -569,7 +572,7 @@ describe("adversarial: watch", () => {
       if (final._tag !== "open") return yield* Effect.dieMessage("removed early")
       expect(final.messages).toHaveLength(2)
       expect(lastResponse(final.messages).id).toBe(retry.responseId)
-      expect(lastResponse(final.messages).content.map((p) => [p._tag, p.text])).toEqual([["text", "y1"], ["reasoning", "u1"], ["text", "y2"]])
+      expect(lastResponse(final.messages).content.map((p) => [p._tag, textOf(p)])).toEqual([["text", "y1"], ["reasoning", "u1"], ["text", "y2"]])
       expect(final.chat.title).toBe("Renamed")
       expect(final.chat.running).toBe(false)
       expect(final.live).toEqual(Option.none())
@@ -604,13 +607,13 @@ describe("adversarial: watch", () => {
         state = Option.some(applyChatUpdate(state, update))
         const open = Option.getOrThrow(state)
         if (open._tag !== "open") return yield* Effect.dieMessage("removed early")
-        const all = lastResponse(chatMessages(open)).content.map((p) => p.text).join("")
+        const all = lastResponse(chatMessages(open)).content.map((p) => textOf(p)).join("")
         expect("t0t1x1x2t2x3".startsWith(all), `${all} after update ${index}`).toBe(true)
         checked += 1
       }
       expect(checked).toBeGreaterThan(3)
       const final = Option.getOrThrow(state)
-      expect(final._tag === "open" && lastResponse(final.messages).content.map((p) => p.text)).toEqual(["t0t1", "x1x2", "t2", "x3"])
+      expect(final._tag === "open" && lastResponse(final.messages).content.map((p) => textOf(p))).toEqual(["t0t1", "x1x2", "t2", "x3"])
     }))
   })
 

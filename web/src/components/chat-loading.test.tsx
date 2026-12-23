@@ -176,6 +176,11 @@ describe("ChatPage startup loading state", () => {
         StopChatResponse: Atom.make(Result.initial()),
         RenameChat: Atom.make(Result.initial()),
       },
+      Computer: {
+        GetComputerView: () => Atom.make({ result: Result.initial() }),
+        InstallComputerView: Atom.make(Result.initial()),
+        AllowComputerView: Atom.make(Result.initial()),
+      },
     } as unknown as AgentClient
     const session = {
       navigate: () => {

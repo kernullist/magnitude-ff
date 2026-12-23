@@ -307,7 +307,7 @@ it("labels responses with no token measurements instead of showing an empty metr
   expect(reported).toContain("The inference engine reported an error (server_error).")
   expect(reported).not.toContain("tok/s")
   const unfinished = failed({ type: "finished", finishReason: "tool_calls" })
-  expect(unfinished).toContain("The model ended with tool_calls. This chat has no tools.")
+  expect(unfinished).toContain("The model ended with tool_calls. No tool was available to it.")
 })
 
 it("labels a response a shutdown ended as interrupted, and one the user ended as stopped", () => {

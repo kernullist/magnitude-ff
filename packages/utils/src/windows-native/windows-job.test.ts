@@ -33,6 +33,16 @@ describe("Windows job ownership (simulated native boundary)", () => {
       expect(test.observed.closed).toBe(1)
     }).pipe(Effect.provide(test.layer)))
   })
+  it("names a start directory only when it is given one", async () => {
+    const supplied: unknown[][] = []
+    const test = fixture({ spawnOwnedProcess: (...args) => { supplied.push(args); return {} }, ownedProcessExit: () => 0, ownedProcessActiveCount: () => 0 })
+    await Effect.runPromise(Effect.gen(function* () {
+      const owner = yield* WindowsJobOwner
+      yield* (yield* owner.spawn(command, output)).retire("10 seconds")
+      yield* (yield* owner.spawn(command, { ...output, directory: "C:\\run" })).retire("10 seconds")
+    }).pipe(Effect.provide(test.layer)))
+    expect(supplied.map((args) => args.slice(3))).toEqual([[output.output], [output.output, "C:\\run"]])
+  })
   it("waits for descendants after root exit, caches exit and allows another job only after retirement", async () => {
     const counts = [2, 1, 0]
     const test = fixture({ ownedProcessActiveCount: () => counts.shift() ?? 0, ownedProcessExit: () => 0, terminateOwnedProcess: () => {} })

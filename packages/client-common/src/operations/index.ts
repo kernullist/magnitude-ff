@@ -7,6 +7,7 @@ import { Connections } from "./connections";
 import { HuggingFace } from "./hugging-face";
 import { Models } from "./models";
 import { Chat } from "./chat";
+import { Computer } from "./computer";
 
 export const AcnQueries = Group.make({
   Chat,
@@ -17,10 +18,12 @@ export const AcnQueries = Group.make({
   Changes,
   Configuration,
   HuggingFace,
+  Computer,
 });
 export {
   Application,
   Changes,
+  Computer,
   Configuration,
   Connection,
   Connections,

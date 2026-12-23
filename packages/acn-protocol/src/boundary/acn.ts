@@ -7,6 +7,7 @@ import { Connections } from "./connections"
 import { Application } from "./application"
 import { HuggingFace } from "./hugging-face"
 import { Chat } from "./chat"
+import { Computer } from "./computer"
 
 export const MagnitudeRpcs = {
   chat: Chat,
@@ -17,6 +18,7 @@ export const MagnitudeRpcs = {
   connections: Connections,
   application: Application,
   huggingFace: HuggingFace,
+  computer: Computer,
 }
 export const AcnRpcGroup = rpcGroup(MagnitudeRpcs)
 

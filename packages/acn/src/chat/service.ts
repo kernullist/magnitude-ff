@@ -33,6 +33,7 @@ import { lastObserved, Live, Seen, Transcript } from "./folds"
 import { Generation } from "./generation"
 import { ChatInference } from "./inference"
 import { makeInstances } from "./instances"
+import { ComputerView } from "../computer/view"
 
 export interface ChatService {
   readonly list: (offset: number, limit: number) => Effect.Effect<ChatPage, ChatStorageFailed>
@@ -101,11 +102,11 @@ const ChatFacade = ChatEngine.Facade.define({
   mutations: ({ transact }) => {
     const command = <J>(body: Commands.Command<J>) => transact(({ read }) => body(read))
     return {
-      start: (input: ChatMessagePayload, attachments: ReadonlyArray<ChatAttachment> = []) =>
-        command(Commands.start(input, attachments)),
-      send: (input: ChatMessagePayload, attachments: ReadonlyArray<ChatAttachment> = []) =>
-        command(Commands.send(input, attachments)),
-      retry: (input: ChatRetryPayload) => command(Commands.retry(input)),
+      start: (input: ChatMessagePayload, attachments: ReadonlyArray<ChatAttachment> = [], computer = false) =>
+        command(Commands.start(input, attachments, computer)),
+      send: (input: ChatMessagePayload, attachments: ReadonlyArray<ChatAttachment> = [], computer = false) =>
+        command(Commands.send(input, attachments, computer)),
+      retry: (input: ChatRetryPayload, computer = false) => command(Commands.retry(input, computer)),
       stop: (input: ChatStopPayload) => command(Commands.stop(input)),
     }
   },
@@ -166,6 +167,7 @@ export const ChatServiceLive = Layer.scoped(
     const store = yield* ChatStore
     const changes = yield* AcnChanges
     const inference = yield* ChatInference
+    const computerView = yield* ComputerView
     const listChanged = changes.publish({ operation: Chat.list._tag })
 
     const instances = yield* makeInstances({
@@ -245,7 +247,10 @@ export const ChatServiceLive = Layer.scoped(
 
     const notFound = (chatId: SessionId) => () => new ChatNotFound({ chatId })
 
-    /** The model must be served for text, with the reasoning effort (and vision, when images are attached) it supports. */
+    /**
+     * The model must be served for text, with the reasoning effort (and vision, when images are attached) it supports,
+     * and with tools when this response was allowed to look at the computer: which is what this answers.
+     */
     const validate = (input: ChatMessagePayload | ChatRetryPayload) => Effect.gen(function* () {
       const { model, reasoningEffort } = input
       const served = yield* inference.models
@@ -270,7 +275,16 @@ export const ChatServiceLive = Layer.scoped(
           return yield* new InvalidChatRequest({ reason: "reasoning_unsupported" })
         }
       }
+      const computer = yield* computerView.allowed(input.chatId, input.responseId)
+      if (computer && !found.supported_parameters.includes("tools")) {
+        return yield* new InvalidChatRequest({ reason: "tools_unsupported" })
+      }
+      return computer
     })
+
+    /** Ends the allowance a response has just started with. */
+    const spent = (input: ChatMessagePayload | ChatRetryPayload, computer: boolean) =>
+      computer ? computerView.spend(input.chatId, input.responseId) : Effect.void
 
     /**
      * Validates a command's model, unless its chat does not exist, which is told first, or the
@@ -279,15 +293,16 @@ export const ChatServiceLive = Layer.scoped(
     const unlessReplayed = <J>(
       input: ChatMessagePayload | ChatRetryPayload,
       replayed: (states: Commands.States) => boolean,
-      command: (mutations: ChatInstance["facade"]["mutations"]) => Effect.Effect<
+      command: (mutations: ChatInstance["facade"]["mutations"], computer: boolean) => Effect.Effect<
         Either.Either<void, J>,
         EventSettlementError | ChatStoreError | EngineClosed
       >
     ) => withChat(input.chatId, (instance) => Effect.gen(function* () {
       const states = yield* instance.facade.queries.states.get()
       if (!states.exists) return yield* new ChatNotFound({ chatId: input.chatId })
-      if (!replayed(states)) yield* validate(input)
-      yield* decide<J | ChatNotFound>(instance, command(instance.facade.mutations), notFound(input.chatId))
+      const computer = replayed(states) ? false : yield* validate(input)
+      yield* decide<J | ChatNotFound>(instance, command(instance.facade.mutations, computer), notFound(input.chatId))
+      yield* spent(input, computer)
     }))
 
     /**
@@ -319,14 +334,14 @@ export const ChatServiceLive = Layer.scoped(
           yield* decide(instance, instance.facade.mutations.start(input), () => new InvalidChatRequest({ reason: "ids_in_use" }))
           return
         }
-        yield* validate(input)
+        const computer = yield* validate(input)
         const { attachments, stored } = yield* materializeUploads(input.uploads)
         if (stored.length > 0) {
           yield* store.saveAttachments(input.chatId, stored).pipe(Effect.mapError(storageFailed))
         }
         yield* decide(
           instance,
-          instance.facade.mutations.start(input, attachments),
+          instance.facade.mutations.start(input, attachments, computer),
           () => new InvalidChatRequest({ reason: "ids_in_use" }),
         ).pipe(
           Effect.tapError(() =>
@@ -335,6 +350,7 @@ export const ChatServiceLive = Layer.scoped(
               : store.deleteAttachments(input.chatId, stored.map((item) => item.id)).pipe(Effect.ignore),
           ),
         )
+        yield* spent(input, computer)
       })),
       send: (input) => withChat(input.chatId, (instance) => Effect.gen(function* () {
         const states = yield* instance.facade.queries.states.get()
@@ -343,14 +359,14 @@ export const ChatServiceLive = Layer.scoped(
           yield* decide(instance, instance.facade.mutations.send(input), notFound(input.chatId))
           return
         }
-        yield* validate(input)
+        const computer = yield* validate(input)
         const { attachments, stored } = yield* materializeUploads(input.uploads)
         if (stored.length > 0) {
           yield* store.saveAttachments(input.chatId, stored).pipe(Effect.mapError(storageFailed))
         }
         yield* decide<ChatNotFound | ChatBusy | InvalidChatRequest>(
           instance,
-          instance.facade.mutations.send(input, attachments),
+          instance.facade.mutations.send(input, attachments, computer),
           notFound(input.chatId),
         ).pipe(
           Effect.tapError(() =>
@@ -359,8 +375,9 @@ export const ChatServiceLive = Layer.scoped(
               : store.deleteAttachments(input.chatId, stored.map((item) => item.id)).pipe(Effect.ignore),
           ),
         )
+        yield* spent(input, computer)
       })),
-      retry: (input) => unlessReplayed(input, Commands.retryReplayed(input), (mutations) => mutations.retry(input)),
+      retry: (input) => unlessReplayed(input, Commands.retryReplayed(input), (mutations, computer) => mutations.retry(input, computer)),
       /**
        * Renames from the title the client saw, in the record. A chat that already has the title is
        * renamed already, as by a replay; one whose title is neither has been renamed meanwhile,

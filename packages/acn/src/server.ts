@@ -1,6 +1,7 @@
 import { BunSqliteDriverLayer } from "@magnitudedev/storage/sqlite/bun"
 import { ChatInferenceLive } from "./chat/inference"
 import { ChatServiceLive } from "./chat/service"
+import { ComputerViewLive } from "./computer/view"
 import { ChatModelDefaultsStoreLive } from "./chat/model-defaults"
 import {
   BunHttpServer,
@@ -325,7 +326,7 @@ const AcnServicesLayer = (dataDir: string) => {
   const withSharedClient = Layer.provideMerge(SharedProviderClientLive, localServices)
   const withCatalog = Layer.provideMerge(ProviderModelCatalogLive, withSharedClient)
   const withUsage = Layer.provideMerge(Layer.merge(ServingUsageLive, InferenceActivityLive), withCatalog)
-  const withInference = Layer.provideMerge(ChatInferenceLive, withUsage)
+  const withInference = Layer.provideMerge(Layer.merge(ChatInferenceLive, ComputerViewLive), withUsage)
   const withChats = Layer.provideMerge(
     ChatServiceLive.pipe(Layer.provide(ChatStoreLive.pipe(Layer.provide(BunSqliteDriverLayer)))),
     withInference,
@@ -1057,7 +1058,7 @@ export const launchAcnServer = (options: AcnServerOptions, owner: AcnOwnerContro
           owner,
         ),
         servicesScope,
-      ).pipe(Effect.provide(baseInfrastructure))
+      ).pipe(Effect.provide(Context.add(baseInfrastructure, AcnOwner, owner)))
       const serviceContext = Context.merge(baseInfrastructure, builtServices)
       const handlers = yield* Layer.buildWithScope(AcnBoundaryLive, servicesScope).pipe(
         Effect.provide(serviceContext),

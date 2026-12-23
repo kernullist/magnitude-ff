@@ -4,6 +4,7 @@ import {
   appendOutput,
   type ChatAssistantMessage,
   ChatMessage,
+  joinOutput,
   LiveResponse,
   MessageId,
   type ResponseEnded,
@@ -116,6 +117,25 @@ export const Transcript = ChatEngine.Projection.singleton({
           time: { started: event.time, ended: DateTime.add(event.time, { millis: Arr.lastNonEmpty(event.at) }) },
         }),
       }))),
+    on.event("tool_requested", ({ event, state }) =>
+      updateResponse(state, event.responseId, (message) => ({
+        ...message,
+        content: Arr.append(message.content, {
+          _tag: "tool",
+          callId: event.callId,
+          tool: event.tool,
+          arguments: event.arguments,
+          time: { started: event.time, ended: event.time },
+          outcome: Option.none(),
+        }),
+      }))),
+    on.event("tool_ended", ({ event, state }) =>
+      updateResponse(state, event.responseId, (message) => ({
+        ...message,
+        content: message.content.map((part) => part._tag === "tool" && part.callId === event.callId
+          ? { ...part, time: { ...part.time, ended: event.time }, outcome: Option.some(event.outcome) }
+          : part),
+      }))),
     on.event("response_ended", ({ event, state }) =>
       updateResponse(state, event.responseId, (message) => withEnd(message, event))),
   ],
@@ -165,7 +185,7 @@ export const Live = ChatEngine.Projection.singleton({
               ...live,
               pending: Option.some(Option.match(live.pending, {
                 onNone: () => value.part,
-                onSome: (open) => Arr.lastNonEmpty(appendOutput([open], value.part)),
+                onSome: (open) => Option.getOrElse(joinOutput(open, value.part), () => value.part),
               })),
             }
         }
@@ -180,7 +200,7 @@ export const Live = ChatEngine.Projection.singleton({
 
 /**
  * The last moment a running response was known to be alive (DESIGN A2): the later of its start and
- * the end of its last recorded output. Nothing but its output joins the log while it runs.
+ * the end of its last recorded output or tool. Nothing else joins the log while it runs.
  */
 export const lastObserved = (response: ChatAssistantMessage): DateTime.Utc =>
   Option.match(Arr.last(response.content), {

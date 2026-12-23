@@ -104,6 +104,7 @@ const messageSent = (
 const responseStarted = (
   input: ChatMessagePayload | ChatRetryPayload,
   replaces: Option.Option<MessageId>,
+  computer: boolean,
   time: DateTime.Utc
 ): ResponseStarted => ({
   _tag: "response_started",
@@ -113,6 +114,7 @@ const responseStarted = (
   model: input.model,
   reasoningEffort: input.reasoningEffort,
   settings: input.settings,
+  computer,
 })
 
 /** Whether a start already took effect, which makes model validation unnecessary. */
@@ -131,6 +133,7 @@ export const retryReplayed = (input: ChatRetryPayload) => (states: States) => re
 export const start = (
   input: ChatMessagePayload,
   attachments: ReadonlyArray<ChatAttachment> = [],
+  computer = false,
 ): Command<InvalidChatRequest> =>
   decided<InvalidChatRequest>((states, time) => {
     switch (startUse(states, input)) {
@@ -139,13 +142,14 @@ export const start = (
       case "in_use":
         return reject(idsInUse)
       case "unused":
-        return accept([messageSent(input, attachments, time), responseStarted(input, Option.none(), time)])
+        return accept([messageSent(input, attachments, time), responseStarted(input, Option.none(), computer, time)])
     }
   })
 
 export const send = (
   input: ChatMessagePayload,
   attachments: ReadonlyArray<ChatAttachment> = [],
+  computer = false,
 ): Command<ChatNotFound | ChatBusy | InvalidChatRequest> =>
   decided<ChatNotFound | ChatBusy | InvalidChatRequest>((states, time) => {
     if (!states.exists) return reject(new ChatNotFound({ chatId: input.chatId }))
@@ -157,12 +161,12 @@ export const send = (
       case "unused":
         return Option.isSome(runningResponse(states.transcript))
           ? reject(new ChatBusy({ chatId: input.chatId }))
-          : accept([messageSent(input, attachments, time), responseStarted(input, Option.none(), time)])
+          : accept([messageSent(input, attachments, time), responseStarted(input, Option.none(), computer, time)])
     }
   })
 
 /** Replaces the latest response, once it has ended, with a new one. */
-export const retry = (input: ChatRetryPayload): Command<ChatNotFound | ChatBusy | InvalidChatRequest> =>
+export const retry = (input: ChatRetryPayload, computer = false): Command<ChatNotFound | ChatBusy | InvalidChatRequest> =>
   decided<ChatNotFound | ChatBusy | InvalidChatRequest>((states, time) => {
     if (!states.exists) return reject(new ChatNotFound({ chatId: input.chatId }))
     switch (retryUse(states, input)) {
@@ -174,7 +178,7 @@ export const retry = (input: ChatRetryPayload): Command<ChatNotFound | ChatBusy 
         return Option.isSome(runningResponse(states.transcript))
           ? reject(new ChatBusy({ chatId: input.chatId }))
           : Option.exists(latestResponse(states.transcript), (latest) => latest.id === input.replaces)
-          ? accept([responseStarted(input, Option.some(input.replaces), time)])
+          ? accept([responseStarted(input, Option.some(input.replaces), computer, time)])
           : reject(new InvalidChatRequest({ reason: "not_latest_response" }))
     }
   })

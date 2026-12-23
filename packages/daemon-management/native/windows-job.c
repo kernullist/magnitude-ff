@@ -84,8 +84,8 @@ cleanup:
 }
 
 DWORD magnitude_owned_spawn(const WCHAR *executable, WCHAR *command_line, void *environment,
-    HANDLE input, HANDLE output, HANDLE error, magnitude_owned_process *result) {
-  return spawn(executable, command_line, environment, NULL, CREATE_NO_WINDOW, TRUE, input, output, error, result);
+    const WCHAR *directory, HANDLE input, HANDLE output, HANDLE error, magnitude_owned_process *result) {
+  return spawn(executable, command_line, environment, directory, CREATE_NO_WINDOW, TRUE, input, output, error, result);
 }
 
 DWORD magnitude_owned_spawn_foreground(const WCHAR *executable, WCHAR *command_line,

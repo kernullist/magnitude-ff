@@ -71,7 +71,7 @@ const open = (watched: Option.Option<WatchedChat>) => {
 }
 const textOf = (watched: Extract<WatchedChat, { _tag: "open" }>) => {
   const response = chatMessages(watched)[1]!
-  return response._tag === "assistant" ? response.content.map((part) => part.text).join("") : ""
+  return response._tag === "assistant" ? response.content.map((part) => part._tag === "tool" ? "" : part.text).join("") : ""
 }
 
 describe("Watched chat", () => {

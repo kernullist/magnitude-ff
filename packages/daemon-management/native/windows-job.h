@@ -10,11 +10,11 @@ typedef struct {
 } magnitude_owned_process;
 
 /* command_line is mutable per CreateProcessW. Environment is a UTF-16 double-NUL block,
- * or NULL to inherit the parent environment. Only the three standard handles are inherited.
+ * or NULL to inherit the parent environment; a NULL directory inherits the parent's. Only the three standard handles are inherited.
  * All three must be real inheritable handles; shared stdout/stderr is supported.
  */
 DWORD magnitude_owned_spawn(const WCHAR *executable, WCHAR *command_line, void *environment,
-    HANDLE input, HANDLE output, HANDLE error, magnitude_owned_process *result);
+    const WCHAR *directory, HANDLE input, HANDLE output, HANDLE error, magnitude_owned_process *result);
 /* Foreground commands share the caller's console and use an explicit working directory. */
 DWORD magnitude_owned_spawn_foreground(const WCHAR *executable, WCHAR *command_line,
     const WCHAR *directory, HANDLE input, HANDLE output, HANDLE error, magnitude_owned_process *result);

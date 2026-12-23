@@ -7,6 +7,8 @@ import {
   StoredResponseEnded,
   StoredResponseOutput,
   StoredResponseStarted,
+  StoredToolEnded,
+  StoredToolRequested,
 } from "./session-event"
 
 const messageId = Effect.runSync(generateMessageId)
@@ -44,6 +46,7 @@ const cases: ReadonlyArray<readonly [SessionEvent, unknown]> = [
       model: "qwen3-8b" as never,
       reasoningEffort: Option.none(),
       settings,
+      computer: true,
     },
     {
       type: "response_started",
@@ -52,7 +55,16 @@ const cases: ReadonlyArray<readonly [SessionEvent, unknown]> = [
       replaces: replaced,
       model: "qwen3-8b",
       settings: { systemPrompt: "Be brief.", maxOutputTokens: 512, stop: [] },
+      computer: true,
     },
+  ],
+  [
+    { _tag: "tool_requested", time, responseId, callId: "0-call", tool: "read_window", arguments: '{"window": 1' },
+    { type: "tool_requested", time: epoch, responseId, callId: "0-call", tool: "read_window", arguments: '{"window": 1' },
+  ],
+  [
+    { _tag: "tool_ended", time, responseId, callId: "0-call", outcome: { _tag: "succeeded", summary: "Read 4 elements" } },
+    { type: "tool_ended", time: epoch, responseId, callId: "0-call", outcome: { type: "succeeded", summary: "Read 4 elements" } },
   ],
   [
     {
@@ -165,7 +177,7 @@ describe("SessionEvent", () => {
 
   it.each(cases)("stores $0._tag at its current version under its type's stored schema", (event, stored) => {
     const schema = storedSchemaOf(event._tag)
-    const expectedVersion = event._tag === "message_sent" ? 2 : 1
+    const expectedVersion = event._tag === "message_sent" || event._tag === "response_started" ? 2 : 1
     const encoded = Schema.encodeSync(schema)(event)
     expect(JSON.parse(JSON.stringify(encoded))).toStrictEqual({ version: expectedVersion, value: stored })
     expect(Schema.decodeUnknownSync(schema)({ version: expectedVersion, value: stored })).toStrictEqual(event)
@@ -182,6 +194,12 @@ describe("SessionEvent", () => {
     })
   })
 
+  it("reads a response stored before one could look at the computer as one that could not", () => {
+    const [, stored] = cases[1]!
+    const { computer: _computer, ...legacy } = stored as Record<string, unknown>
+    expect(Schema.decodeUnknownSync(StoredResponseStarted)({ version: 1, value: legacy })).toMatchObject({ responseId, computer: false })
+  })
+
   it("rejects a version its type does not list", () => {
     const [event, stored] = cases[0]!
     expect(Schema.decodeUnknownEither(storedSchemaOf(event._tag))({ version: 99, value: stored })._tag).toBe("Left")
@@ -196,5 +214,7 @@ const storedSchemas = {
   message_sent: StoredMessageSent,
   response_started: StoredResponseStarted,
   response_output: StoredResponseOutput,
+  tool_requested: StoredToolRequested,
+  tool_ended: StoredToolEnded,
   response_ended: StoredResponseEnded,
 } as const

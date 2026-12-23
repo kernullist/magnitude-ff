@@ -134,6 +134,8 @@ export const ResponseStarted = tagged("response_started", {
   model: ServingModelId,
   reasoningEffort: optional(ResponseReasoningEffort),
   settings: ResponseSettings,
+  /** Whether the response may look at this computer's windows, as allowed for this response alone. */
+  computer: Schema.Boolean,
 })
 export type ResponseStarted = typeof ResponseStarted.Type
 
@@ -153,6 +155,31 @@ export const ResponseOutput = tagged("response_output", {
 )
 export type ResponseOutput = typeof ResponseOutput.Type
 
+/** How a tool call ended. What it showed the model is never stored: a window's contents are the user's. */
+export const ToolOutcome = Schema.Union(
+  tagged("succeeded", { summary: Schema.String }),
+  tagged("failed", { message: Schema.String })
+)
+export type ToolOutcome = typeof ToolOutcome.Type
+
+/** The model called a tool, with its arguments verbatim. */
+export const ToolRequested = tagged("tool_requested", {
+  ...envelope,
+  responseId: MessageId,
+  callId: Schema.String,
+  tool: Schema.String,
+  arguments: Schema.String,
+})
+export type ToolRequested = typeof ToolRequested.Type
+
+export const ToolEnded = tagged("tool_ended", {
+  ...envelope,
+  responseId: MessageId,
+  callId: Schema.String,
+  outcome: ToolOutcome,
+})
+export type ToolEnded = typeof ToolEnded.Type
+
 export const ResponseEnded = tagged("response_ended", {
   ...envelope,
   responseId: MessageId,
@@ -167,7 +194,7 @@ export const ResponseEnded = tagged("response_ended", {
 })
 export type ResponseEnded = typeof ResponseEnded.Type
 
-export const SessionEvent = Schema.Union(MessageSent, ResponseStarted, ResponseOutput, ResponseEnded)
+export const SessionEvent = Schema.Union(MessageSent, ResponseStarted, ResponseOutput, ToolRequested, ToolEnded, ResponseEnded)
 export type SessionEvent = typeof SessionEvent.Type
 
 // Each type's stored versions. A breaking change to a type adds its new version here and lists the
@@ -185,6 +212,20 @@ export const StoredMessageSent = versioned(
   { version: 2, schema: MessageSent },
   [{ version: 1, schema: MessageSentV1 }],
 )
-export const StoredResponseStarted = versioned({ version: 1, schema: ResponseStarted })
+const ResponseStartedV1 = Schema.transform(
+  Schema.Struct(ResponseStarted.fields).pipe(Schema.omit("computer")),
+  Schema.typeSchema(ResponseStarted),
+  {
+    strict: true,
+    decode: (v1) => ({ ...v1, computer: false }),
+    encode: ({ computer: _computer, ...v1 }) => v1,
+  },
+)
+export const StoredResponseStarted = versioned(
+  { version: 2, schema: ResponseStarted },
+  [{ version: 1, schema: ResponseStartedV1 }],
+)
+export const StoredToolRequested = versioned({ version: 1, schema: ToolRequested })
+export const StoredToolEnded = versioned({ version: 1, schema: ToolEnded })
 export const StoredResponseOutput = versioned({ version: 1, schema: ResponseOutput })
 export const StoredResponseEnded = versioned({ version: 1, schema: ResponseEnded })

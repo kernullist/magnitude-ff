@@ -88,7 +88,8 @@ const client = {runtime:{atom:()=>session,fn:(f:any)=>Atom.fn((input:any)=>f(inp
  Connections:{WatchHarnessConnections:()=>queries.connections,ConnectHarness:action(),DisconnectHarness:action(),SyncHarnessConnections:action()},
  Application:{WatchApplicationOwner:()=>queries.owner,CheckApplicationUpdate:action(),DownloadApplicationUpdate:action(),DiscardApplicationUpdate:action(),InstallApplicationUpdate:action(),InstallApplicationVersion:action(),SetApplicationAutoDownload:action(),SetApplicationUpdatePin:action(),RefreshApplicationUpdateState:action(),SetLaunchAtLogin:action(),RestartApplication:Atom.fn(()=>Effect.fail('PRIVATE host diagnostics')),QuitApplication:action()},
  HuggingFace:{GetHuggingFaceAccount:()=>queries.huggingFace,StartHuggingFaceSignIn:action(),StartHuggingFaceDeviceSignIn:action(),CancelHuggingFaceSignIn:action(),SignOutOfHuggingFace:action()},
- Connection:{Health:()=>queries.health}}
+ Connection:{Health:()=>queries.health},
+ Computer:{GetComputerView:()=>querySource(),InstallComputerView:action(),AllowComputerView:action()}}
 export const useAgentClient = () => client
 export const AgentClientProvider = ({children}:any) => children
 // Renderer has its own provider; use this same registry for controlled fixture transitions.

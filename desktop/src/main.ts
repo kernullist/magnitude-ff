@@ -50,6 +50,7 @@ import { type ApplicationSnapshot, type OwnedServiceState } from "@magnitudedev/
 import { HostError, InferenceHostRpcs, ModelTrayPresentation, type HostNotice, type Page } from "./desktop-rpc"
 import type { QuitFailureDecision } from "@magnitudedev/client-common/application/contracts"
 import { makeElectronRpcServerLayer } from "./electron-rpc"
+import { makeComputerViewConsent } from "./computer-view-consent"
 import { chooseOpenPath } from "./open-dialog"
 import { resolveHarnessEnvironment } from "@magnitudedev/harness-connections"
 import { guardedCommandLayer } from "@magnitudedev/utils/guarded-command"
@@ -398,11 +399,19 @@ const program = Effect.scoped(Effect.gen(function* () {
     Effect.map(state => state._tag === "Unavailable" ? { ...state, message: isolatedProfile || !app.isPackaged ? "Launch at login isn’t available in this development or test build. Install Magnitude to enable it." : "Launch at login needs attention. Check Magnitude in your system startup settings." } : state),
     Effect.tapError(Effect.logError),
     Effect.catchAll(() => Effect.succeed({ _tag: "Unavailable" as const, message: "Couldn’t check launch at login. Check Magnitude in your system startup settings." }))), Schedule.spaced("2 seconds"))
+  // Its own window when the app's is hidden, so the question is never asked where nobody sees it.
+  const computerViewConsent = makeComputerViewConsent(options => {
+    const parent = window
+    return parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
+      ? dialog.showMessageBox(parent, options)
+      : dialog.showMessageBox(options)
+  })
   /** Requests from any client, relayed by ACN; replies precede restarts and quits. */
   const ownerAgent: OwnerAgent = {
     state: Stream.zipLatest(updates.changes, loginStartupObservation.pipe(Stream.changesWith((a, b) => a._tag === b._tag))).pipe(Stream.map(([update, login]) => ({
       owner: "Desktop" as const,
-      capabilities: ["Updates" as const, "LaunchAtLogin" as const, "RestartService" as const, "Quit" as const],
+      capabilities: ["Updates" as const, "LaunchAtLogin" as const, "RestartService" as const, "Quit" as const,
+        ...(process.platform === "win32" ? ["ConfirmComputerView" as const] : [])],
       updates: Option.some(update),
       loginStartup: Option.some(login),
     }))),
@@ -417,6 +426,8 @@ const program = Effect.scoped(Effect.gen(function* () {
         case "SetUpdatePin": return ownerResult(preferenceWrites.withPermits(1)(updates.setPinnedVersion(request.version)))
         case "RefreshUpdateState": return ownerResult(updates.refresh)
         case "SetLoginStartup": return ownerResult(loginStartup.set(request.enabled))
+        case "ConfirmComputerView": return computerViewConsent.ask(request.requestId).pipe(Effect.map(reply => ({ reply, afterReply: Effect.void })))
+        case "WithdrawComputerView": return computerViewConsent.withdraw(request.requestId).pipe(Effect.as(ownerDone()))
         case "RestartService": return Effect.succeed(ownerDone(Queue.offer(quit, "Relaunch").pipe(Effect.asVoid)))
         case "Quit": return Effect.succeed(ownerDone(Queue.offer(quit, "Quit").pipe(Effect.asVoid)))
       }

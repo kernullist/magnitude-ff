@@ -31,6 +31,7 @@ const phases = {
   preparing: "Preparing prompt",
   prefill: "Processing prompt",
   thinking: "Thinking",
+  looking: "Looking at your windows",
 }
 const DEFAULT_OPTIMIZING_BUDGET_MS = 60_000
 const budgetLabel = (ms: number) =>
@@ -48,6 +49,7 @@ const substatuses = {
   preparing: "Preparing conversation",
   prefill: "",
   thinking: "",
+  looking: "Answer the question from the Magnitude desktop app if it asks",
 }
 type Activity = keyof typeof phases
 const stages = {
@@ -75,8 +77,12 @@ export const responseActivity = (
           return phase._tag
         case "model_loading":
           return stages[phase.stage]
-        case "generating":
-          return response.content.at(-1)?._tag === "reasoning" ? "thinking" : undefined
+        case "generating": {
+          const last = response.content.at(-1)
+          // Once a tool has ended, the next turn is on its way until the engine reports on it.
+          if (last?._tag === "tool") return Option.isNone(last.outcome) ? "looking" : "starting"
+          return last?._tag === "reasoning" ? "thinking" : undefined
+        }
       }
     },
   })

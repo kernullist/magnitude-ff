@@ -1,7 +1,7 @@
 import { Effect, HashMap, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { EventStore } from "@magnitudedev/event-engine"
-import type { ChatContentPart, ChatMessage, SessionEvent } from "@magnitudedev/acn-protocol"
+import type { ChatOutputPart, ChatMessage, SessionEvent } from "@magnitudedev/acn-protocol"
 import { at, finished, newId, output, sent, started } from "./chat.test-support"
 import { ChatEngine, ResponseActivity } from "./engine"
 import { lastObserved, Live, Seen, Transcript } from "./folds"
@@ -17,7 +17,7 @@ const folded = (events: ReadonlyArray<SessionEvent>) => Effect.gen(function* () 
 })
 
 const run = <A, E>(effect: Effect.Effect<A, E, import("effect").Scope.Scope>) => Effect.runPromise(Effect.scoped(effect))
-const part = (tag: "text" | "reasoning", value: string, from: number, to: number): ChatContentPart =>
+const part = (tag: "text" | "reasoning", value: string, from: number, to: number): ChatOutputPart =>
   ({ _tag: tag, text: value, time: { started: at(from), ended: at(to) } })
 
 describe("Seen", () => {

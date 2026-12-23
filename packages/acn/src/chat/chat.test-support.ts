@@ -4,6 +4,7 @@ import {
   type AttachmentId,
   type Change,
   type ChatAttachment,
+  type ChatContentPart,
   ChatSummary,
   generateMessageId,
   generateSessionId,
@@ -37,11 +38,14 @@ import { InferenceActivity, InferenceActivityLive } from "../inference-activity"
 import { ServingUsage, type ServingUsageRecord } from "../serving-usage"
 import { ChatAttachmentReader } from "./engine"
 import { ChatInference } from "./inference"
+import { ComputerView, type ComputerSession } from "../computer/view"
 import { ChatService, ChatServiceLive } from "./service"
 
 // Shared fixtures for the chat tests: events, a memory chat store, and the service over scripted inference.
 
 export const at = (millis: number) => DateTime.unsafeMake(millis)
+/** What a part of a response says; a tool says nothing. */
+export const textOf = (part: ChatContentPart) => part._tag === "tool" ? "" : part.text
 export const newId = () => Effect.runSync(generateMessageId)
 export const newChat = () => Effect.runSync(generateSessionId)
 export const model = ServingModelId.make("qwen-test")
@@ -75,6 +79,7 @@ export const started = (responseId: MessageId, time: number, replaces = Option.n
   model,
   reasoningEffort: Option.none(),
   settings,
+  computer: false,
 })
 
 export const output = (
@@ -222,7 +227,7 @@ export const servedModel = {
   owned_by: "local",
   context_length: 32768,
   architecture: { input_modalities: ["text"], output_modalities: ["text"] },
-  supported_parameters: ["reasoning"],
+  supported_parameters: ["reasoning", "tools"],
   top_provider: { context_length: 32768, max_completion_tokens: 32768 },
   reasoning: {
     default_effort: "medium",
@@ -274,6 +279,11 @@ export const timings = {
   sampler_ms: 2,
   time_to_first_token_ms: 15,
 }
+/** A tool call, streamed as the engine does: its name first, then its arguments in pieces. */
+export const toolCall = (id: string, name: string, ...pieces: ReadonlyArray<string>) => [
+  chunk({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: "" } }] } }] }),
+  ...pieces.map((piece) => chunk({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: piece } }] } }] })),
+]
 export const measured = () => chunk({ timings })
 export const done = (finish = "stop") =>
   chunk({
@@ -283,8 +293,20 @@ export const done = (finish = "stop") =>
 
 export type Generate = ChatInference["generate"]
 
+/** Looking at the computer, scripted, for the responses in `allowed`. */
+export const computerView = (allowed: Set<MessageId>, run: ComputerSession["run"], end: Effect.Effect<void> = Effect.void) => Layer.succeed(ComputerView, {
+  state: Effect.succeed({ _tag: "ready" as const }),
+  install: Effect.void,
+  allow: (_, id) => Effect.sync(() => { allowed.add(id) }),
+  allowed: (_, id) => Effect.sync(() => allowed.has(id)),
+  spend: (_, id) => Effect.sync(() => { allowed.delete(id) }),
+  session: Effect.as(Effect.addFinalizer(() => end), { run }),
+})
+
 /** The inference service, scripted, recording what it was asked. */
-export const scriptedInference = (generate: Generate) => Effect.gen(function* () {
+export const scriptedInference = (generate: Generate, look: ComputerSession["run"] = () => Effect.die("Unused"), end?: Effect.Effect<void>) => Effect.gen(function* () {
+  /** The responses allowed to look at the computer. */
+  const allowed = new Set<MessageId>()
   const requests: Native.ChatCompletionRequest[] = []
   const models = yield* Ref.make(served([servedModel, visionModel, imageModel]))
   const usage: ServingUsageRecord[] = []
@@ -297,6 +319,7 @@ export const scriptedInference = (generate: Generate) => Effect.gen(function* ()
       record: (record) => Effect.sync(() => { usage.push(record) }),
       read: () => Effect.die("Unused"),
     }),
+    computerView(allowed, look, end),
     Layer.succeed(ChatInference, {
       models: Ref.get(models),
       generate: (request) => {
@@ -305,12 +328,12 @@ export const scriptedInference = (generate: Generate) => Effect.gen(function* ()
       },
     })
   )
-  return { layer, requests, models, usage }
+  return { layer, requests, models, usage, allowed }
 })
 
 /** The chat service over a store and scripted inference. */
-const fixtureOver = (generate: Generate, store: Layer.Layer<ChatStore>) => Effect.gen(function* () {
-  const inference = yield* scriptedInference(generate)
+const fixtureOver = (generate: Generate, store: Layer.Layer<ChatStore>, look?: ComputerSession["run"], end?: Effect.Effect<void>) => Effect.gen(function* () {
+  const inference = yield* scriptedInference(generate, look, end)
   const changes: Change[] = []
   const deps = Layer.mergeAll(
     store,
@@ -324,9 +347,9 @@ const fixtureOver = (generate: Generate, store: Layer.Layer<ChatStore>) => Effec
 })
 
 /** The chat service over a memory store and scripted inference. */
-export const serviceFixture = (generate: Generate, existing?: MemoryChatStore) => Effect.gen(function* () {
+export const serviceFixture = (generate: Generate, existing?: MemoryChatStore, look?: ComputerSession["run"], end?: Effect.Effect<void>) => Effect.gen(function* () {
   const memory = existing ?? (yield* memoryChatStore)
-  return { ...(yield* fixtureOver(generate, Layer.succeed(ChatStore, memory.store))), memory }
+  return { ...(yield* fixtureOver(generate, Layer.succeed(ChatStore, memory.store), look, end)), memory }
 })
 
 /** The chat service over the chat store in `<root>/chats.sqlite` and scripted inference. */

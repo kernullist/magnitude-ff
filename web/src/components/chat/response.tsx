@@ -13,9 +13,20 @@ import { CopyText, SentAt, ThinkingFor, number, seconds, tokens } from "./shared
 import { ChatCodeBlock } from "./code-block"
 import { rehypeLongTokens } from "./long-tokens"
 import { FailureDetails } from "../failure-details"
-/** A response's parts of one kind, joined in order. */
-const partsText = (response: ChatAssistantMessage, part: "text" | "reasoning") =>
-  response.content.flatMap((p) => (p._tag === part ? [p.text] : [])).join("")
+import { ToolSteps } from "./computer-view"
+/** A response's parts of one kind, joined in order; what follows a tool begins a paragraph of its own. */
+const partsText = (response: ChatAssistantMessage, part: "text" | "reasoning") => {
+  let joined = ""
+  let apart = false
+  for (const p of response.content) {
+    if (p._tag === "tool") apart = joined !== ""
+    else if (p._tag === part) {
+      joined += (apart ? "\n\n" : "") + p.text
+      apart = false
+    }
+  }
+  return joined
+}
 
 export function ChatResponse({
   response: g,
@@ -68,6 +79,7 @@ export function ChatResponse({
           </div>
         </details>
       )}
+      <ToolSteps response={g} />
       {content && <ChatMarkdown content={content} notify={notify} />}
       {!running && (
         <>

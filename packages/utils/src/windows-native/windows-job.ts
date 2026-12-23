@@ -19,7 +19,7 @@ const failure = (message: string, error?: unknown) => {
 }
 const uint32 = Schema.Int.pipe(Schema.between(0, 0xffffffff))
 export interface WindowsJobBindings {
-  readonly spawnOwnedProcess: (executable: string, commandLine: string, environment: string, outputName: string) => object
+  readonly spawnOwnedProcess: (executable: string, commandLine: string, environment: string, outputName: string, directory?: string) => object
   readonly spawnOwnedProcessWithPipes: (executable: string, commandLine: string, environment: string, inputName: string, outputName: string, errorName: string) => object
   readonly ownedProcessIdentity: (handle: object) => unknown
   readonly ownedProcessActiveCount: (handle: object) => unknown
@@ -36,7 +36,8 @@ export interface WindowsJobOwner {
   readonly spawn: (command: Effect.Effect.Success<ReturnType<typeof encodeWindowsCommand>>, streams: WindowsJobStreams) => Effect.Effect<WindowsOwnedJob, WindowsJobFailed>
 }
 export const WindowsJobStreams = Schema.Union(
-  Schema.TaggedStruct("Diagnostics", { output: WindowsPipeName }),
+  /** One pipe for all output. The process starts in `directory`, or in this process's when absent. */
+  Schema.TaggedStruct("Diagnostics", { output: WindowsPipeName, directory: Schema.optional(Schema.String) }),
   Schema.TaggedStruct("Separate", { input: WindowsPipeName, output: WindowsPipeName, error: WindowsPipeName }),
 )
 export type WindowsJobStreams = typeof WindowsJobStreams.Type
@@ -81,7 +82,9 @@ export const windowsJobOwnerLayer = (native: WindowsJobBindings) => Layer.scoped
     if (owner._tag !== "Idle") return yield* failure(owner._tag === "Closed" ? "The Windows process owner is closed." : "The previous Windows job has not been retired.")
     const job = yield* Ref.make<JobState>(new Owned({ handle: yield* call(
       () => streams._tag === "Diagnostics"
-        ? native.spawnOwnedProcess(command.executable, command.commandLine, command.environment, streams.output)
+        ? streams.directory === undefined
+          ? native.spawnOwnedProcess(command.executable, command.commandLine, command.environment, streams.output)
+          : native.spawnOwnedProcess(command.executable, command.commandLine, command.environment, streams.output, streams.directory)
         : native.spawnOwnedProcessWithPipes(command.executable, command.commandLine, command.environment, streams.input, streams.output, streams.error), "Could not create the owned Windows process.",
     ) }))
     yield* Ref.set(state, ownerMachine.transition(owner, "Occupied", { job }))

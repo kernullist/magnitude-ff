@@ -69,6 +69,9 @@ describe("ACN boundary lifecycle policy", () => {
       "RefreshApplicationUpdateState",
       "SetLaunchAtLogin",
       "QuitApplication",
+      "GetComputerView",
+      "InstallComputerView",
+      "AllowComputerView",
     ]) {
       expect(localTags.has(loopbackOnly)).toBe(true)
       expect(remoteTags.has(loopbackOnly)).toBe(false)

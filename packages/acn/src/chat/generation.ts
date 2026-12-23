@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Clock, Data, DateTime, Duration, Effect, Option, Queue, Stream, Take } from "effect"
+import { Array as Arr, Cause, Clock, Data, DateTime, Duration, Effect, Option, Queue, Scope, Stream, Take } from "effect"
 import type { EventSettlementError, WorkerInterruption } from "@magnitudedev/event-engine"
 import {
   engineMetrics,
@@ -11,20 +11,26 @@ import {
   type ResponsePhase,
   type ResponseTimings,
   type ResponseUsage,
+  type ToolOutcome,
 } from "@magnitudedev/acn-protocol"
 import type * as Native from "@magnitudedev/icn-protocol/schemas"
 import { type ChatStoreError, isChatStoreError } from "@magnitudedev/storage"
 import { InferenceActivity } from "../inference-activity"
 import { ServingUsage, ServingUsageRecord } from "../serving-usage"
 import { ChatAttachmentReader, ChatEngine, ResponseActivity, storageFailed } from "./engine"
-import { Transcript } from "./folds"
+import { isResponse, Transcript } from "./folds"
 import { ChatInference, requestRejected } from "./inference"
 import { buildRequest, historyAttachmentIds, historyHasImages } from "./request"
+import { type ComputerSession, computerTools, ComputerView, type ToolResult } from "../computer/view"
 
 // Runs each started response: builds its request, streams it, and records what the stream shows.
 // Output is recorded in groups of one part each, no longer than this, so a crash loses under this
 // much of it; live viewers see every delta at once, through `ResponseActivity`.
 const groupSpan = 1000
+
+/** The most turns of a response that call tools, and the most failed calls in a row, before the model must answer with what it has. */
+const TOOL_LIMIT = 10
+const TOOL_FAILURE_LIMIT = 3
 
 /** A moment of the response, by the monotonic clock. */
 type Instant = bigint
@@ -62,8 +68,18 @@ interface Observed {
   /** Whether the request reached inference: only a response that did has serving usage. */
   requested: boolean
   finishReason: Option.Option<string>
-  /** The engine's latest timings report. */
+  /** What the engine reported of the turns before this one, and its latest report of this one. */
+  earlier: Option.Option<Report>
   report: Option.Option<Report>
+  /** The tools this turn has called so far, by their place in the stream. */
+  calls: Map<number, ToolCall>
+}
+
+/** A tool call as it streams in: its ID and name once, and its arguments in pieces. */
+interface ToolCall {
+  id: string
+  tool: string
+  arguments: string
 }
 
 /** The engine's timings report, as the response records it: its counts and its durations. */
@@ -125,6 +141,31 @@ const reportOf = (timings: Native.Timings): Report => ({
   },
 })
 
+const added = (a: Option.Option<number>, b: Option.Option<number>) =>
+  Option.match(a, { onNone: () => b, onSome: (left) => Option.some(left + Option.getOrElse(b, () => 0)) })
+
+/** Two turns' reports as one: every count and duration summed, and the first token's time the first turn's. */
+const joinReports = (earlier: Option.Option<Report>, latest: Report): Report =>
+  Option.match(earlier, {
+    onNone: () => latest,
+    onSome: ({ usage, timings }) => ({
+      usage: {
+        promptTokens: usage.promptTokens + latest.usage.promptTokens,
+        cachedTokens: usage.cachedTokens + latest.usage.cachedTokens,
+        completionTokens: usage.completionTokens + latest.usage.completionTokens,
+        draftTokens: added(usage.draftTokens, latest.usage.draftTokens),
+        draftAcceptedTokens: added(usage.draftAcceptedTokens, latest.usage.draftAcceptedTokens),
+      },
+      timings: {
+        promptMs: timings.promptMs + latest.timings.promptMs,
+        predictedMs: timings.predictedMs + latest.timings.predictedMs,
+        samplerMs: timings.samplerMs + latest.timings.samplerMs,
+        parserMs: timings.parserMs + latest.timings.parserMs,
+        timeToFirstTokenMs: timings.timeToFirstTokenMs,
+      },
+    }),
+  })
+
 /** The report as a response's end and its metrics hold it: both or neither. */
 const reported = (report: Option.Option<Report>) => ({
   usage: Option.map(report, ({ usage }) => usage),
@@ -164,11 +205,14 @@ export const Generation = ChatEngine.Worker.define({
   reads: [Transcript],
   handlers: (on) => [
     // Only the stream is interruptible, so every interrupted handler still ends its response.
-    on.event("response_started", ({ event: started, read, emit, update, interruption }) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+    on.event("response_started", ({ event: started, read, emit, update, interruption }) => Effect.uninterruptibleMask((restore) => Effect.scopedWith((looking) => Effect.gen(function* () {
+      // `looking` holds what the response started to look at the computer. It outlasts the stream, so that
+      // ending it neither delays the response's end nor lets a stop meanwhile change how it ended.
       const inference = yield* ChatInference
       const attachmentReader = yield* ChatAttachmentReader
       const activity = yield* InferenceActivity
       const servingUsage = yield* ServingUsage
+      const computerView = yield* ComputerView
       const { responseId } = started
       const begun: Anchor = yield* Effect.all({
         wall: Effect.map(Clock.currentTimeMillis, (wall) => Math.max(wall, DateTime.toEpochMillis(started.time))),
@@ -180,7 +224,9 @@ export const Generation = ChatEngine.Worker.define({
         firstOutput: Option.none(),
         requested: false,
         finishReason: Option.none(),
+        earlier: Option.none(),
         report: Option.none(),
+        calls: new Map(),
       }
 
       // The open group stays open until it is recorded, so one whose recording failed is tried again
@@ -219,7 +265,7 @@ export const Generation = ChatEngine.Worker.define({
           yield* update(ResponseActivity, Option.some({ _tag: "phase", responseId, phase }))
         }
         if (Option.isSome(chunk.timings)) {
-          const report = reportOf(chunk.timings.value)
+          const report = joinReports(observed.earlier, reportOf(chunk.timings.value))
           observed.report = Option.some(report)
           yield* update(ResponseActivity, Option.some({ _tag: "report", responseId, ...report }))
         }
@@ -229,27 +275,19 @@ export const Generation = ChatEngine.Worker.define({
         if (Option.isSome(reasoning)) yield* output("reasoning", reasoning.value, received)
         const text = Option.filter(Option.flatMap(choice.delta.content, Option.fromNullable), (value) => value.length > 0)
         if (Option.isSome(text)) yield* output("text", text.value, received)
+        for (const piece of Option.getOrElse(choice.delta.tool_calls, () => [])) {
+          const call = observed.calls.get(piece.index) ?? { id: "", tool: "", arguments: "" }
+          call.id ||= Option.getOrElse(piece.id, () => "")
+          call.tool ||= Option.getOrElse(Option.flatMap(piece.function, (part) => part.name), () => "")
+          call.arguments += Option.getOrElse(Option.flatMap(piece.function, (part) => part.arguments), () => "")
+          observed.calls.set(piece.index, call)
+        }
         if (Option.isSome(choice.finish_reason)) observed.finishReason = choice.finish_reason
       }).pipe(Effect.catchAll(outputNotRecorded))
 
       // Reads chunks as they arrive, and records an open group once its span has passed even when no
       // further chunk arrives.
-      const stream = Effect.scoped(Effect.gen(function* () {
-        const transcript = yield* read.get(Transcript)
-        const history = Arr.takeWhile(transcript, (message) => message.id !== responseId)
-        const ids = historyAttachmentIds(history)
-        const attachments = ids.length === 0
-          ? new Map()
-          : yield* attachmentReader.read(ids).pipe(Effect.catchAll(outputNotRecorded))
-        const vision = historyHasImages(history)
-          ? yield* inference.models.pipe(
-              Effect.map((served) =>
-                served.data.some((candidate) => candidate.id === started.model && candidate.architecture.input_modalities.includes("image"))
-              ),
-              Effect.catchAll(() => Effect.succeed(false)),
-            )
-          : false
-        const request = yield* buildRequest(history, started, { attachments, vision }).pipe(Effect.mapError(() => requestRejected))
+      const generate = (request: Native.ChatCompletionRequest) => Effect.scoped(Effect.gen(function* () {
         observed.requested = true
         const chunks = yield* Stream.toQueue(inference.generate(request))
         let streaming = true
@@ -268,6 +306,73 @@ export const Generation = ChatEngine.Worker.define({
             onFailure: Effect.failCause,
             onSuccess: (received) => Effect.as(Effect.forEach(received, consume, { discard: true }), true),
           })
+        }
+      }))
+
+      // Runs the tools a turn called, recording each call and how it ended. What a tool returned stays in memory.
+      const results = new Map<string, string>()
+      let failures = 0
+      let toolTurns = 0
+      const runTools = (session: ComputerSession) => Effect.gen(function* () {
+        const calls = [...observed.calls.values()]
+        observed.calls = new Map()
+        yield* flushGroup.pipe(Effect.catchAll(outputNotRecorded))
+        let succeeded = false
+        for (const call of calls) {
+          // The engine's IDs may repeat from one turn to the next; the chat's may not.
+          const callId = `${results.size}-${call.id}`
+          yield* emit({ _tag: "tool_requested", time: date(yield* now), responseId, callId, tool: call.tool, arguments: call.arguments }).pipe(Effect.catchAll(outputNotRecorded))
+          const result: ToolResult = calls.length > 1
+            ? { _tag: "failed", message: "Several looks were asked for at once, so none was made.", advice: "Call one tool at a time." }
+            : yield* session.run(call.tool, call.arguments)
+          const outcome: ToolOutcome = result._tag === "succeeded" ? { _tag: "succeeded", summary: result.summary } : { _tag: "failed", message: result.message }
+          succeeded ||= result._tag === "succeeded"
+          results.set(callId, result._tag === "succeeded" ? result.content : `Error: ${result.message} ${result.advice}`.trim())
+          yield* emit({ _tag: "tool_ended", time: date(yield* now), responseId, callId, outcome }).pipe(Effect.catchAll(outputNotRecorded))
+        }
+        // Counted by turn: several calls refused together are one mistake, which the model may correct.
+        failures = succeeded ? 0 : failures + 1
+        toolTurns += 1
+      })
+
+      // One turn of the model, and another after every turn that called tools.
+      const stream = Effect.scoped(Effect.gen(function* () {
+        const transcript = yield* read.get(Transcript)
+        const history = Arr.takeWhile(transcript, (message) => message.id !== responseId)
+        const ids = historyAttachmentIds(history)
+        const attachments = ids.length === 0
+          ? new Map()
+          : yield* attachmentReader.read(ids).pipe(Effect.catchAll(outputNotRecorded))
+        const vision = historyHasImages(history)
+          ? yield* inference.models.pipe(
+              Effect.map((served) =>
+                served.data.some((candidate) => candidate.id === started.model && candidate.architecture.input_modalities.includes("image"))
+              ),
+              Effect.catchAll(() => Effect.succeed(false)),
+            )
+          : false
+        if (!started.computer) {
+          return yield* generate(yield* buildRequest(history, started, { attachments, vision }).pipe(Effect.mapError(() => requestRejected)))
+        }
+        const session = yield* Effect.provideService(computerView.session, Scope.Scope, looking)
+        for (;;) {
+          const answerNow = toolTurns >= TOOL_LIMIT || failures >= TOOL_FAILURE_LIMIT
+          const response = (yield* read.get(Transcript)).find(isResponse(responseId))
+          // The response's limit covers all its turns together.
+          const used = Option.match(observed.report, { onNone: () => 0, onSome: ({ usage }) => usage.completionTokens })
+          const settings = { ...started.settings, maxOutputTokens: Option.map(started.settings.maxOutputTokens, (limit) => Math.max(1, limit - used)) }
+          yield* generate(yield* buildRequest(history, { ...started, settings }, {
+            attachments,
+            vision,
+            tools: computerTools,
+            answerNow,
+            ...(response === undefined || results.size === 0 ? {} : { progress: { response, results } }),
+          }).pipe(Effect.mapError(() => requestRejected)))
+          // A turn cut short may hold half a call, so only one that ended by calling tools runs them.
+          if (answerNow || !Option.contains(observed.finishReason, "tool_calls") || observed.calls.size === 0) return
+          yield* runTools(session)
+          observed.finishReason = Option.none()
+          observed.earlier = observed.report
         }
       }))
 
@@ -333,6 +438,6 @@ export const Generation = ChatEngine.Worker.define({
         outcome: decided,
         ...reported(observed.report),
       })).pipe(Effect.ensuring(usage))
-    }))),
+    })))),
   ],
 })

@@ -143,7 +143,10 @@ export const runHeadlessApplication = (options: {
         case "Quit": return options.container ? ownerUnsupported : Effect.succeed(ownerDone(Deferred.succeed(stop, "DesktopTakeover").pipe(Effect.asVoid)))
         // Restarting re-admits the owner, so settings that apply at service start take effect.
         case "RestartService": return Effect.succeed(ownerDone(Deferred.succeed(stop, "Restart").pipe(Effect.asVoid)))
-        case "SetLoginStartup": return ownerUnsupported
+        case "SetLoginStartup":
+        // Nobody can be asked: there is no window here.
+        case "ConfirmComputerView":
+        case "WithdrawComputerView": return ownerUnsupported
       }
     },
   }

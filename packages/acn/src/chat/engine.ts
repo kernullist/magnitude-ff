@@ -2,7 +2,7 @@ import { Context, Effect, Option } from "effect"
 import { Ambient, EventEngine, type EventSettlementError, isEventSettlementError } from "@magnitudedev/event-engine"
 import {
   type AttachmentId,
-  type ChatContentPart,
+  type ChatOutputPart,
   ChatStorageFailed,
   type LivePhase,
   type MessageId,
@@ -26,7 +26,7 @@ export const ChatEngine = EventEngine.define<SessionEvent, "_tag", ChatStoreErro
 /** What a running response's stream shows that is live state only: never stored or replayed. */
 export type ResponseActivity =
   | { readonly _tag: "phase"; readonly responseId: MessageId; readonly phase: LivePhase }
-  | { readonly _tag: "output"; readonly responseId: MessageId; readonly part: ChatContentPart }
+  | { readonly _tag: "output"; readonly responseId: MessageId; readonly part: ChatOutputPart }
   | { readonly _tag: "report"; readonly responseId: MessageId; readonly usage: ResponseUsage; readonly timings: ResponseTimings }
 
 /** The latest activity of the running response; none until its stream shows any. */

@@ -76,6 +76,8 @@ type Upgrades<Version extends number, Earlier extends ReadonlyArray<Upgrade> = [
   [...Earlier, Upgrade]["length"] extends Version ? Earlier : Upgrades<Version, [...Earlier, Upgrade]>
 const upgrades: Upgrades<typeof chatStoreVersion> = [
   { tables: ["events", "sessions"], statements: [chatAttachmentsTable] },
+  // Responses record whether they may look at the computer, and the tools they called.
+  { tables: ["chat_attachments", "events", "sessions"], statements: [] },
 ]
 const earlier: ReadonlyArray<Upgrade> = upgrades
 // Each format's tables, by version from 1.

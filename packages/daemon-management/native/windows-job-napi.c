@@ -105,18 +105,20 @@ static BOOL private_pipe_name(const WCHAR *name) {
  * forms inherit only parent-created handles and enter their job atomically. */
 static napi_value spawn_with_streams(napi_env env, napi_callback_info info, BOOL separate) {
   napi_value args[6], result; size_t count = 6;
-  if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != (separate ? 6u : 4u))
-    return failure(env, "Expected executable, command line, environment block and private stream pipes");
+  if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || (separate ? count != 6 : count != 4 && count != 5))
+    return failure(env, "Expected executable, command line, environment block, private stream pipes and, with one, an optional directory");
   WCHAR *executable = string_argument(env, args[0], 32767, false);
   WCHAR *command = string_argument(env, args[1], 32766, false);
   WCHAR *environment = string_argument(env, args[2], 1048576, true);
   WCHAR *input_name = separate ? string_argument(env, args[3], 240, false) : NULL;
   WCHAR *output_name = string_argument(env, args[separate ? 4 : 3], 240, false);
   WCHAR *error_name = separate ? string_argument(env, args[5], 240, false) : NULL;
-  if (!executable || !command || !environment || !private_pipe_name(output_name) ||
+  BOOL directed = !separate && count == 5;
+  WCHAR *directory = directed ? string_argument(env, args[4], 32767, false) : NULL;
+  if (!executable || !command || !environment || (directed && !directory) || !private_pipe_name(output_name) ||
       (separate && (!private_pipe_name(input_name) || !private_pipe_name(error_name) ||
         !_wcsicmp(input_name, output_name) || !_wcsicmp(input_name, error_name) || !_wcsicmp(output_name, error_name)))) {
-    free(executable); free(command); free(environment); free(input_name); free(output_name); free(error_name);
+    free(executable); free(command); free(environment); free(input_name); free(output_name); free(error_name); free(directory);
     return failure(env, "Invalid owned Windows process arguments");
   }
   DWORD error = order_environment(environment);
@@ -137,11 +139,11 @@ static napi_value spawn_with_streams(napi_env env, napi_callback_info info, BOOL
     diagnostic = CreateFileW(error_name, GENERIC_WRITE, 0, &security, OPEN_EXISTING, 0, NULL);
     if (diagnostic == INVALID_HANDLE_VALUE) error = GetLastError();
   }
-  if (!error) error = magnitude_owned_spawn(executable, command, environment, input, output, separate ? diagnostic : output, owned);
+  if (!error) error = magnitude_owned_spawn(executable, command, environment, directory, input, output, separate ? diagnostic : output, owned);
   if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
   if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
   if (diagnostic != INVALID_HANDLE_VALUE) CloseHandle(diagnostic);
-  free(executable); free(command); free(environment); free(input_name); free(output_name); free(error_name);
+  free(executable); free(command); free(environment); free(input_name); free(output_name); free(error_name); free(directory);
   if (error) { if (owned) { magnitude_owned_close(owned); free(owned); } return windows_failure(env, error); }
   // Wrapping precedes identity observation. Failure retains cleanup authority through this point.
   if (napi_create_object(env, &result) != napi_ok || napi_type_tag_object(env, result, &job_tag) != napi_ok ||

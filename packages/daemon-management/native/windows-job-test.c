@@ -23,7 +23,7 @@ static void arguments(WCHAR *target, const WCHAR *mode) {
 static magnitude_owned_process spawn_owned(const WCHAR *mode, HANDLE input, HANDLE output) {
   magnitude_owned_process owned = {0}; WCHAR command[32768];
   arguments(command, mode);
-  DWORD error = magnitude_owned_spawn(executable, command, NULL, input, output, output, &owned);
+  DWORD error = magnitude_owned_spawn(executable, command, NULL, NULL, input, output, output, &owned);
   SetLastError(error); require(error == ERROR_SUCCESS, "atomic job spawn");
   return owned;
 }
@@ -141,9 +141,9 @@ int wmain(int argc, WCHAR **argv) {
   puts("PASS explicit handle inheritance and denied breakaway");
 
   magnitude_owned_process rejected = {0}; WCHAR command[32768]; arguments(command, L"--sleep");
-  require(magnitude_owned_spawn(executable, command, NULL, reader, writer, writer, &rejected) == ERROR_INVALID_HANDLE && !rejected.job && !rejected.process,
+  require(magnitude_owned_spawn(executable, command, NULL, NULL, reader, writer, writer, &rejected) == ERROR_INVALID_HANDLE && !rejected.job && !rejected.process,
       "reject non-inheritable input before creation");
-  require(magnitude_owned_spawn(L"Z:\\magnitude-definitely-missing.exe", command, NULL, input, writer, writer, &rejected) != ERROR_SUCCESS && !rejected.job && !rejected.process,
+  require(magnitude_owned_spawn(L"Z:\\magnitude-definitely-missing.exe", command, NULL, NULL, input, writer, writer, &rejected) != ERROR_SUCCESS && !rejected.job && !rejected.process,
       "creation failure retains no owned handles");
   puts("PASS invalid handles and creation failure fail closed");
   CloseHandle(input); CloseHandle(reader); CloseHandle(writer); return 0;

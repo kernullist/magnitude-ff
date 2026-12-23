@@ -5,6 +5,7 @@ export { Connections } from "./connections"
 export { Application } from "./application"
 export { HuggingFace } from "./hugging-face"
 export { Models } from "./models"
+export { Computer } from "./computer"
 export {
   MagnitudeRpcs,
   AcnRpcGroup,

@@ -81,7 +81,7 @@ const settings = {
 /** Creates a session whose first message and response are at `ms`. */
 const create = (store: ChatStore, id: SessionId, text = "chat", ms = 0) => store.session(id).commit([sent(text, ms), {
   _tag: "response_started", time: at(ms), responseId: newMessage(), replaces: Option.none(),
-  model: ServingModelId.make("model"), reasoningEffort: Option.none(), settings,
+  model: ServingModelId.make("model"), reasoningEffort: Option.none(), settings, computer: false,
 }])
 const record = (id: SessionId, { title = "chat", created = 0, updated = 0, messageCount = 2 } = {}): ChatSessionRecord => ({
   id,

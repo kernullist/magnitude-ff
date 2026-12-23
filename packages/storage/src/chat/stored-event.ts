@@ -5,6 +5,8 @@ import {
   StoredResponseEnded,
   StoredResponseOutput,
   StoredResponseStarted,
+  StoredToolEnded,
+  StoredToolRequested,
 } from "@magnitudedev/acn-protocol"
 import { Fields, FieldsWithout } from "./stored-fields"
 
@@ -20,6 +22,8 @@ const stored: { readonly [Type in SessionEvent["_tag"]]: Schema.Schema<Extract<S
   message_sent: StoredMessageSent,
   response_started: StoredResponseStarted,
   response_output: StoredResponseOutput,
+  tool_requested: StoredToolRequested,
+  tool_ended: StoredToolEnded,
   response_ended: StoredResponseEnded,
 }
 const isType = (type: string): type is SessionEvent["_tag"] => Object.hasOwn(stored, type)

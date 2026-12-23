@@ -86,7 +86,7 @@ export type LoginStartupState = typeof LoginStartupState.Type
 /** The process that owns ACN: the desktop app, or `magnitude serve`. */
 export const ApplicationOwnerKind = Schema.Literal("Desktop", "Headless")
 export type ApplicationOwnerKind = typeof ApplicationOwnerKind.Type
-export const OwnerCapability = Schema.Literal("Updates", "LaunchAtLogin", "RestartService", "Quit")
+export const OwnerCapability = Schema.Literal("Updates", "LaunchAtLogin", "RestartService", "Quit", "ConfirmComputerView")
 export type OwnerCapability = typeof OwnerCapability.Type
 
 /** Work in progress on the service. The owner installs an update only when the count is zero. */
@@ -119,11 +119,19 @@ export const OwnerRequest = Schema.Union(
   /** Restarts the whole application, which applies settings read at startup. */
   Schema.TaggedStruct("RestartService", {}),
   Schema.TaggedStruct("Quit", {}),
+  /**
+   * Asks the person at this computer whether a response may look at its windows. Only the desktop app can ask, in a
+   * window of its own that no web page can answer, and a refusal is `Declined`.
+   */
+  Schema.TaggedStruct("ConfirmComputerView", { requestId: Schema.String }),
+  /** Withdraws that question, because its response ended. */
+  Schema.TaggedStruct("WithdrawComputerView", { requestId: Schema.String }),
 )
 export type OwnerRequest = typeof OwnerRequest.Type
 
 export const OwnerReply = Schema.Union(
   Schema.TaggedStruct("Done", {}),
+  Schema.TaggedStruct("Declined", {}),
   Schema.TaggedStruct("Unsupported", {}),
   Schema.TaggedStruct("Failed", { message: Schema.String }),
 )

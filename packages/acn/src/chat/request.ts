@@ -5,10 +5,12 @@ import type {
   ChatAssistantMessage,
   ChatAttachment,
   ChatMessage,
+  ChatToolPart,
   ResponseStarted,
   SavedImage,
 } from "@magnitudedev/acn-protocol"
 import type { StoredChatAttachment } from "@magnitudedev/storage"
+import type { ToolDefinition } from "../computer/view"
 
 // The engine request for a response (spec section 6), from the transcript before it and its
 // `response_started`.
@@ -48,8 +50,50 @@ export const droppedImageIds = (images: ReadonlyArray<SavedImage>): ReadonlySet<
 const field = <K extends string, A>(key: K, value: Option.Option<A>) =>
   Option.match(value, { onNone: () => ({}), onSome: (present) => ({ [key]: present }) as { readonly [P in K]: A } })
 
-const partsOf = (message: ChatAssistantMessage, tag: "text" | "reasoning") =>
-  message.content.flatMap((part) => (part._tag === tag ? [part.text] : [])).join("")
+/** What the model produced in one turn: its reasoning and text, then the tools it called. */
+interface Turn {
+  text: string
+  reasoning: string
+  readonly calls: ChatToolPart[]
+}
+
+/** A response's turns. Each ends with the tools it called, whose results the next one answers. */
+const turnsOf = (message: ChatAssistantMessage): ReadonlyArray<Turn> => {
+  const turns: Turn[] = []
+  for (const part of message.content) {
+    let turn = turns.at(-1)
+    if (turn === undefined || (part._tag !== "tool" && turn.calls.length > 0)) {
+      turn = { text: "", reasoning: "", calls: [] }
+      turns.push(turn)
+    }
+    if (part._tag === "tool") turn.calls.push(part)
+    else turn[part._tag] += part.text
+  }
+  return turns
+}
+
+/** The most results a running response sends whole, and how many of the oldest leave together so the prefix cache moves rarely. */
+const MAX_RESULTS = 6
+const RESULTS_PER_DROP = 3
+export const droppedResults = (total: number) =>
+  total <= MAX_RESULTS ? 0 : RESULTS_PER_DROP * Math.ceil((total - MAX_RESULTS) / RESULTS_PER_DROP)
+
+/** Arguments that are not a JSON object, which the model's template could refuse, are sent as none. */
+const objectArguments = (value: string) => {
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? value : "{}"
+  } catch {
+    return "{}"
+  }
+}
+
+/** What is left of a tool's result once its response is over: what a window showed is not kept. */
+const pastResult = ({ outcome }: ChatToolPart): string =>
+  Option.match(outcome, {
+    onNone: () => "This was stopped before it finished.",
+    onSome: (ended) => ended._tag === "failed" ? ended.message : `${ended.summary}. What it showed is no longer available.`,
+  })
 
 /**
  * Replaces lone UTF-16 surrogates (e.g. from text cut mid-emoji) with U+FFFD so the engine never
@@ -67,6 +111,12 @@ const wellFormed = <A>(value: A): A => {
 export interface BuildRequestContext {
   readonly vision?: boolean
   readonly attachments?: ReadonlyMap<AttachmentId, StoredChatAttachment>
+  /** The tools the model may call; without them, it is asked for none. */
+  readonly tools?: ReadonlyArray<ToolDefinition>
+  /** Whether the model must answer now, calling no more tools. */
+  readonly answerNow?: boolean
+  /** What the response has produced so far, once it has called a tool, and what each call returned. */
+  readonly progress?: { readonly response: ChatAssistantMessage; readonly results: ReadonlyMap<string, string> }
 }
 
 export const attachmentIdOf = (attachment: ChatAttachment): AttachmentId =>
@@ -100,6 +150,30 @@ export const buildRequest = (
       : [],
   )
   const dropped = droppedImageIds(images)
+  const tools = context.tools ?? []
+  const results = context.progress?.results ?? new Map<string, string>()
+  const omitted = new Set([...results.keys()].slice(0, droppedResults(results.size)))
+  const resultOf = (call: ChatToolPart) => {
+    const result = results.get(call.callId)
+    if (result === undefined) return pastResult(call)
+    return omitted.has(call.callId) ? `${pastResult(call)} Look again if you still need it.` : result
+  }
+
+  const assistantMessages = (message: ChatAssistantMessage): ReadonlyArray<Native.ChatMessageRequestEncoded> =>
+    turnsOf(message).flatMap(({ text, reasoning, calls }): ReadonlyArray<Native.ChatMessageRequestEncoded> =>
+      text.length === 0 && reasoning.length === 0 && calls.length === 0
+        ? []
+        : [
+            {
+              role: "assistant",
+              content: text.length > 0 ? text : null,
+              ...(reasoning.length > 0 ? { reasoning_content: reasoning } : {}),
+              ...(calls.length > 0
+                ? { tool_calls: calls.map((call) => ({ id: call.callId, type: "function" as const, function: { name: call.tool || "unknown", arguments: objectArguments(call.arguments) } })) }
+                : {}),
+            },
+            ...calls.map((call) => ({ role: "tool" as const, tool_call_id: call.callId, content: resultOf(call) })),
+          ])
 
   const imageParts = (image: SavedImage): ReadonlyArray<Part> => {
     const anchor = `[Image: ${image.name}, ${image.width}x${image.height}]`
@@ -172,18 +246,17 @@ export const buildRequest = (
             ]
             return [{ role: "user", content: parts }]
           }
-          const text = partsOf(message, "text")
-          const reasoning = partsOf(message, "reasoning")
-          if (text.length === 0 && reasoning.length === 0) return []
-          return [
-            {
-              role: "assistant",
-              content: text.length > 0 ? text : null,
-              ...(reasoning.length > 0 ? { reasoning_content: reasoning } : {}),
-            },
-          ]
+          return assistantMessages(message)
         }),
+        ...(context.progress === undefined ? [] : assistantMessages(context.progress.response)),
       ],
+      ...(tools.length > 0
+        ? {
+            tools: tools.map((tool) => ({ type: "function" as const, function: { ...tool, parameters: tool.parameters as Native.FunctionDefinitionRequestEncoded["parameters"] } })),
+            tool_choice: context.answerNow === true ? "none" as const : "auto" as const,
+            parallel_tool_calls: false,
+          }
+        : {}),
       ...field("reasoning_effort", started.reasoningEffort),
       ...field("temperature", settings.temperature),
       ...field("max_tokens", settings.maxOutputTokens),

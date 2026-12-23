@@ -10,6 +10,7 @@ import {
   ResponseSettings,
   ResponseTimings,
   ResponseUsage,
+  ToolOutcome,
 } from "./session-event"
 import { ServingModelId } from "./serving-usage"
 import { engineFailureSentence } from "./engine-failure"
@@ -21,21 +22,43 @@ import { engineFailureSentence } from "./engine-failure"
 const span = Schema.Struct({ started: Millis, ended: Millis })
 
 /** Consecutive output of one part, its deltas joined, from its first delta's time to its last's. */
-export const ChatContentPart = Schema.Union(
+export const ChatOutputPart = Schema.Union(
   tagged("text", { text: Schema.String, time: span }),
   tagged("reasoning", { text: Schema.String, time: span })
 )
+export type ChatOutputPart = typeof ChatOutputPart.Type
+
+/** A tool the model called, from its call to its end. */
+export const ChatToolPart = tagged("tool", {
+  callId: Schema.String,
+  tool: Schema.String,
+  arguments: Schema.String,
+  time: span,
+  /** Absent while the tool runs, and for one its response ended before. */
+  outcome: optional(ToolOutcome),
+})
+export type ChatToolPart = typeof ChatToolPart.Type
+
+export const ChatContentPart = Schema.Union(...ChatOutputPart.members, ChatToolPart)
 export type ChatContentPart = typeof ChatContentPart.Type
+
+/** Joins one output to the output before it: one part when both are of one kind. */
+export const joinOutput = (last: ChatOutputPart, part: ChatOutputPart): Option.Option<ChatOutputPart> =>
+  last._tag === part._tag
+    ? Option.some({ ...last, text: last.text + part.text, time: { started: last.time.started, ended: part.time.ended } })
+    : Option.none()
 
 /** Joins output to content: consecutive output of one part is one content part. */
 export const appendOutput = (
   content: ReadonlyArray<ChatContentPart>,
-  part: ChatContentPart
+  part: ChatOutputPart
 ): Arr.NonEmptyReadonlyArray<ChatContentPart> => {
   const last = content.at(-1)
-  return last?._tag === part._tag
-    ? Arr.append(content.slice(0, -1), { ...last, text: last.text + part.text, time: { started: last.time.started, ended: part.time.ended } })
-    : Arr.append(content, part)
+  const joined = last === undefined || last._tag === "tool" ? Option.none() : joinOutput(last, part)
+  return Option.match(joined, {
+    onNone: () => Arr.append(content, part),
+    onSome: (whole) => Arr.append(content.slice(0, -1), whole),
+  })
 }
 
 export const ChatUserMessage = tagged("user", {
@@ -132,13 +155,13 @@ export const LiveResponse = Schema.Struct({
   /** The engine's latest timings report, both or neither. */
   usage: optional(ResponseUsage),
   timings: optional(ResponseTimings),
-  pending: optional(ChatContentPart),
+  pending: optional(ChatOutputPart),
 })
 export type LiveResponse = typeof LiveResponse.Type
 
 /**
- * `finished` with `stop` is completed and with `length` is length; any other finish is failed,
- * since chats have no tools. `stopped` by the user is stopped, and by a shutdown is interrupted.
+ * `finished` with `stop` is completed and with `length` is length; any other finish is failed: a
+ * response's tool calls are answered before it ends, so none ends with one. `stopped` by the user is stopped, and by a shutdown is interrupted.
  */
 export type ResponseStatus = "running" | "completed" | "length" | "failed" | "stopped" | "interrupted"
 
@@ -214,7 +237,7 @@ export const responseStatusText = (
           return Option.some(failureText(outcome.error))
         case "finished":
           return status === "failed"
-            ? Option.some(`The model ended with ${outcome.finishReason}. This chat has no tools.`)
+            ? Option.some(`The model ended with ${outcome.finishReason}. No tool was available to it.`)
             : Option.none()
         case "stopped":
           return status === "interrupted"
@@ -246,7 +269,7 @@ export interface ResponseMetrics extends EngineMetrics {
   readonly firstAnswerMs: Option.Option<number>
   /** The reasoning parts' durations, summed. */
   readonly thoughtForMs: Option.Option<number>
-  /** Total inference duration when engine timings are available, otherwise response start to end. */
+  /** Total inference duration when engine timings cover it, otherwise response start to end. */
   readonly totalMs: Option.Option<number>
 }
 
@@ -301,7 +324,8 @@ export const responseMetrics = ({ content, started, end }: ChatAssistantMessage)
   const reasoning = content.filter((part) => part._tag === "reasoning")
   const report = Option.getOrElse(end, () => unreported)
   const engine = engineMetrics(report)
-  const engineTotalMs = Option.flatMap(report.timings, (t) =>
+  // The engine times each turn alone, so a response that called tools is timed from its start to its end.
+  const engineTotalMs = content.some((part) => part._tag === "tool") ? Option.none<number>() : Option.flatMap(report.timings, (t) =>
     t.timeToFirstTokenMs >= 0 && t.predictedMs >= 0
       ? Option.some(t.timeToFirstTokenMs + t.predictedMs)
       : Option.none()

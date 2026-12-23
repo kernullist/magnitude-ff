@@ -61,6 +61,7 @@ import {
   stageChatFiles,
 } from "./chat/attachments"
 import { ComposerAlert, composerError } from "./chat/composer-alert"
+import { ComputerViewToggle } from "./chat/computer-view"
 import { ChatResponse } from "./chat/response"
 import { ChatRequestStatus } from "./chat/activity"
 import { ChatTitle } from "./chat/chat-title"
@@ -104,11 +105,13 @@ function ChatView({
   const clearSend = useAtomSet(client.Chat.SendChatMessage)
   const clearRetry = useAtomSet(client.Chat.RetryChatResponse)
   const clearStop = useAtomSet(client.Chat.StopChatResponse)
+  const clearAllow = useAtomSet(client.Computer.AllowComputerView)
   const clearError = () => {
     clearStart(Atom.Reset)
     clearSend(Atom.Reset)
     clearRetry(Atom.Reset)
     clearStop(Atom.Reset)
+    clearAllow(Atom.Reset)
   }
   const draftAtom = chatDraft(id)
   const preparationAtom = chatUploadPreparations(id)
@@ -170,11 +173,15 @@ function ChatView({
     mode: "promise",
   })
   const stop = useAtomSet(client.Chat.StopChatResponse)
+  const allowComputerView = useAtomSet(client.Computer.AllowComputerView, { mode: "promise" })
+  const allowState = useAtomValue(client.Computer.AllowComputerView)
+  /** Whether the next message's response may look at this computer's windows. */
+  const [looks, setLooks] = useState(false)
   const startState = useAtomValue(client.Chat.StartChat)
   const sendState = useAtomValue(client.Chat.SendChatMessage)
   const retryState = useAtomValue(client.Chat.RetryChatResponse)
   const stopState = useAtomValue(client.Chat.StopChatResponse)
-  const pending = startState.waiting || sendState.waiting || retryState.waiting
+  const pending = startState.waiting || sendState.waiting || retryState.waiting || allowState.waiting
   const active = Option.getOrUndefined(runningResponse(messages))
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -234,6 +241,7 @@ function ChatView({
   const composerUploads = chatComposerUploads(draft, lastAssistant)
   const modelSupportsVision = model?.architecture.input_modalities.includes("image") ?? false
   const hasImages = hasPendingImageUpload(composerUploads)
+  const toolsSupported = model?.supported_parameters.includes("tools") ?? false
   const visionBlocked = hasImages && model !== undefined && !modelSupportsVision
 
   // Files are read asynchronously one by one; capture the target draft atom up front so switching chats
@@ -287,7 +295,18 @@ function ChatView({
         (replaces !== undefined || (registry.get(preparationAtom).length === 0 && !visionBlocked && (composerText.trim() !== "" || composerUploads.length > 0)))
     )
   const canSend = Option.isSome(submittable())
+  // Allowing a look and sending are two requests; a second submit between them would send the message twice.
+  const submitting = useRef(false)
   const submit = async (replaces?: MessageId) => {
+    if (submitting.current) return
+    submitting.current = true
+    try {
+      await submitOnce(replaces)
+    } finally {
+      submitting.current = false
+    }
+  }
+  const submitOnce = async (replaces?: MessageId) => {
     const ready = submittable(replaces)
     if (Option.isNone(ready)) {
       if (replaces === undefined && visionBlocked) {
@@ -307,6 +326,8 @@ function ChatView({
     const uploads = replaces ? [] : composerUploads
     const rawUploads = uploads.map((pendingUpload) => pendingUpload.upload)
     follow.current = true
+    // Allowed by the response's ID, before the request that starts it.
+    const allowLooks = (chatId: SessionId, responseId: MessageId) => looks ? allowComputerView({ chatId, responseId }) : Promise.resolve({})
     try {
       // A new chat starts with its first message; an existing one is sent the next.
       let submitted: { readonly chatId: SessionId; readonly responseId: MessageId; readonly text: string }
@@ -314,17 +335,21 @@ function ChatView({
         const payload = Effect.runSync(
           chatSend(Effect.runSync(generateSessionId), text, ready.value, rawUploads)
         )
+        await allowLooks(payload.chatId, payload.responseId)
         await start(payload)
         submitted = payload
       } else if (replaces) {
         const payload = Effect.runSync(chatRetry(id, replaces, ready.value))
+        await allowLooks(id, payload.responseId)
         await retry(payload)
         submitted = { chatId: id, responseId: payload.responseId, text }
       } else {
         const payload = Effect.runSync(chatSend(id, text, ready.value, rawUploads))
+        await allowLooks(id, payload.responseId)
         await send(payload)
         submitted = { chatId: id, responseId: payload.responseId, text }
       }
+      setLooks(false)
       const latest = registry.get(draftAtom)
       const next = completeChatSubmission(
         latest,
@@ -346,7 +371,7 @@ function ChatView({
   }
   // Settings and models often fail for the same reason, such as the service being down; one line says it once, and
   // not again when the chat that couldn't open already says it.
-  const error = composerError(pending, [startState, sendState, retryState, stopState, savedResult, modelResult], errorText(watched))
+  const error = composerError(pending, [startState, sendState, retryState, stopState, allowState, savedResult, modelResult], errorText(watched))
   const shownAlert = notice ?? error
   const pickerNote = (m: InferenceModel) => {
     const limit = contextLimitFor(m)
@@ -453,7 +478,11 @@ function ChatView({
                 live={liveResponse(chat, active)}
               />
             )}
-            {shownAlert && <ComposerAlert text={shownAlert} onDismiss={() => { setNotice(null); clearError() }} />}
+            {shownAlert && <ComposerAlert text={shownAlert} onDismiss={() => {
+              setNotice(null)
+              // Resetting a request under way would leave its sender waiting for ever.
+              if (!pending) clearError()
+            }} />}
             {Result.isSuccess(modelResult) && !models.length && (
               <p className="mb-3 text-xs text-slate-500">
                 Download a model in{" "}
@@ -557,6 +586,7 @@ function ChatView({
               <div className="mt-3 flex items-end justify-between gap-2">
                 <div className="flex shrink-0 items-center">
                   <AddAttachmentMenu onFiles={(files) => void addFiles(files)} input={input} disabled={pending} />
+                  <ComputerViewToggle on={looks} onChange={setLooks} toolsSupported={toolsSupported} />
                 </div>
                 <div className="flex min-w-0 items-center justify-end gap-2">
                   {loadingConversation ? (

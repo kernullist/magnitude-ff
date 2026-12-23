@@ -19,6 +19,7 @@ export const requestOwner = (request: OwnerRequest) => Effect.flatMap(AcnOwner, 
   Effect.flatMap((reply): Effect.Effect<{}, OwnerRequestUnsupported | OwnerRequestFailed> => {
     switch (reply._tag) {
       case "Done": return Effect.succeed({})
+      case "Declined": return Effect.fail(new OwnerRequestFailed({ message: "The request was declined." }))
       case "Unsupported": return Effect.fail(new OwnerRequestUnsupported({ request: request._tag }))
       case "Failed": return Effect.fail(new OwnerRequestFailed({ message: reply.message }))
     }

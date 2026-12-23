@@ -3,7 +3,7 @@ import { DateTime, Option, Schema } from "effect"
 import {
   appendOutput,
   ChatAssistantMessage,
-  type ChatContentPart,
+  type ChatOutputPart,
   ChatMessage,
   decodeRate,
   responseMetrics,
@@ -38,7 +38,7 @@ const response = (patch: Record<string, unknown> = {}) =>
     Object.fromEntries(Object.entries({ ...encoded, ...patch }).filter(([, value]) => value !== undefined))
   )
 const ended = (outcome: unknown, rest: Record<string, unknown> = {}) => response({ end: { time: 2_100, outcome, ...rest } })
-const part = (tag: "text" | "reasoning", text: string, started: number, endedAt: number): ChatContentPart => ({
+const part = (tag: "text" | "reasoning", text: string, started: number, endedAt: number): ChatOutputPart => ({
   _tag: tag,
   text,
   time: { started: DateTime.unsafeMake(started), ended: DateTime.unsafeMake(endedAt) },
@@ -115,7 +115,7 @@ describe("Response status", () => {
       { type: "finished", finishReason: "tool_calls" },
       "failed",
       Option.some("Failed"),
-      Option.some("The model ended with tool_calls. This chat has no tools."),
+      Option.some("The model ended with tool_calls. No tool was available to it."),
     ],
     [
       { type: "failed", error: { type: "inference", code: "context_length_exceeded", message: "Prompt too long" } },
