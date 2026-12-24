@@ -11,3 +11,4 @@ export * from './config'
 export * from './auth'
 
 export * from "./session"
+export * from "./earlier-chats"

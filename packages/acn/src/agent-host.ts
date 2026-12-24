@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect"
 import { AgentSkills, InferenceObserver, SessionListObserver } from "@magnitudedev/agent"
 import { Session } from "@magnitudedev/acn-protocol"
+import { EarlierChats } from "@magnitudedev/storage"
 import { AcnChanges } from "./changes"
 import { InferenceActivity } from "./inference-activity"
 import { ServingUsage, ServingUsageRecord } from "./serving-usage"
@@ -40,3 +41,13 @@ export const AgentSkillsLive = Layer.effect(
   AgentSkills,
   Effect.map(SkillCatalog, (catalog) => AgentSkills.of({ offered: catalog.offered })),
 )
+
+/** Brings along the chats kept before 0.3.51, while the service already serves; the list shows them as they arrive. */
+export const BringEarlierChatsLive = Layer.scopedDiscard(Effect.gen(function* () {
+  const earlier = yield* EarlierChats
+  const list = yield* SessionListObserver
+  yield* earlier.bring(list.changed).pipe(
+    Effect.tap((brought) => brought > 0 ? Effect.logInfo(`Brought along ${brought} earlier chats`) : Effect.void),
+    Effect.forkScoped,
+  )
+}))

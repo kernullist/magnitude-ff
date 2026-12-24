@@ -1,7 +1,7 @@
 import { BunSqliteDriverLayer } from "@magnitudedev/storage/sqlite/bun"
 import { AgentInferenceLive, Sessions, SessionsLive } from "@magnitudedev/agent"
 import { ComputerViewLive } from "./computer/view"
-import { AgentInferenceObserverLive, AgentSessionListObserverLive, AgentSkillsLive } from "./agent-host"
+import { AgentInferenceObserverLive, AgentSessionListObserverLive, AgentSkillsLive, BringEarlierChatsLive } from "./agent-host"
 import { skillCatalogLayer } from "./skills/service"
 import { ModelDefaultsStoreLive } from "./model-defaults"
 import {
@@ -37,7 +37,7 @@ import {
   Stream,
 } from "effect"
 import {
-  SessionStoreLive,
+  SessionStoreWithEarlierChatsLive,
   StorageLive,
   GlobalStorage,
   makeGlobalStorage,
@@ -327,7 +327,8 @@ const AcnServicesLayer = (dataDir: string) => {
     withSkills,
   )
   const withSessions = Layer.provideMerge(
-    SessionsLive.pipe(Layer.provide(SessionStoreLive.pipe(Layer.provide(BunSqliteDriverLayer)))),
+    Layer.merge(SessionsLive, BringEarlierChatsLive).pipe(
+      Layer.provide(SessionStoreWithEarlierChatsLive.pipe(Layer.provide(BunSqliteDriverLayer)))),
     withInference,
   )
   const withModelCatalog = Layer.provideMerge(Layer.merge(ModelCatalogLive, RecommendationsLive), withSessions)
