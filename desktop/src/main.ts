@@ -1,4 +1,5 @@
 import { windowChrome, windowControlColors } from "./window-chrome"
+import { keepOnOwnPage } from "./window-navigation"
 import { raiseWindow } from "./window-raise"
 import { absorbStandaloneInstallation, makeMacCliRegistration } from "@magnitudedev/daemon-management/desktop-native"
 import { ApplicationUpdateControlFailed } from "@magnitudedev/sdk/desktop-host"
@@ -593,7 +594,7 @@ const program = Effect.scoped(Effect.gen(function* () {
       ...details.responseHeaders,
       "Content-Security-Policy": [`default-src 'self'; script-src 'self'${app.isPackaged ? "" : " 'unsafe-inline'"}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*`],
     } }))
-    value.webContents.on("will-navigate", event => event.preventDefault())
+    keepOnOwnPage(value.webContents)
     // Links open in the browser: web pages (a model source, a page a chat links to, a server on localhost) and
     // email addresses. Any other scheme could start another program, so it is not opened.
     value.webContents.setWindowOpenHandler(({ url }) => {

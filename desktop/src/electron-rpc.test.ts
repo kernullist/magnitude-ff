@@ -18,7 +18,7 @@ describe("renderer-scoped Electron RPC", () => {
       send: (_channel: string, response: unknown) => { responses.push(response) },
     })
     const event = { sender: contents, senderFrame: frame }
-    const session1 = randomUUID(), session2 = randomUUID(), session3 = randomUUID()
+    const session1 = randomUUID(), session2 = randomUUID(), session3 = randomUUID(), session4 = randomUUID()
     const send = (session: string, senderFrame = frame) => main.emit(DesktopRpcChannel.request,
       { ...event, senderFrame }, { session, message: { _tag: "Ping" } })
     await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -43,18 +43,57 @@ describe("renderer-scoped Electron RPC", () => {
       expect(responses).toEqual([])
       yield* protocol.send(second, { _tag: "Pong" })
       expect(responses).toEqual([{ session: session2, message: { _tag: "Pong" } }])
+      // Started, then refused: the page is still there, and so is its client.
       contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false })
+      contents.emit("did-fail-load", {}, -3, "", "", true)
+      yield* Effect.yieldNow()
+      expect([...(yield* protocol.clientIds)]).toEqual([second])
+      send(session2)
+      expect((yield* Queue.take(requests))[0]).toBe(second)
+      contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false })
+      contents.emit("did-navigate")
       expect(yield* protocol.disconnects.take).toBe(second)
       send(session3)
       const [third] = yield* Queue.take(requests)
       expect(third).not.toBe(second)
-      contents.emit("destroyed")
+      // Failed: an error is where the page was. A frame inside it is no page.
+      contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false })
+      contents.emit("did-fail-load", {}, -102, "", "", false)
+      expect([...(yield* protocol.clientIds)]).toEqual([third])
+      contents.emit("did-fail-load", {}, -102, "", "", true)
       expect(yield* protocol.disconnects.take).toBe(third)
+      send(session4)
+      const [fourth] = yield* Queue.take(requests)
+      contents.emit("destroyed")
+      expect(yield* protocol.disconnects.take).toBe(fourth)
       expect([...(yield* protocol.clientIds)]).toEqual([])
     }).pipe(Effect.provide(makeElectronRpcServerLayer(main as unknown as IpcMain)), Effect.timeout("3 seconds"))))
     expect(main.listenerCount(DesktopRpcChannel.request)).toBe(0)
     expect(contents.listenerCount("render-process-gone")).toBe(0)
     expect(contents.listenerCount("did-start-navigation")).toBe(0)
+    expect(contents.listenerCount("did-navigate")).toBe(0)
+    expect(contents.listenerCount("did-fail-load")).toBe(0)
+  })
+
+  it("keeps the next page's client when it asks before its navigation is reported", async () => {
+    const main = new EventEmitter()
+    const frame = {}
+    const contents = Object.assign(new EventEmitter(), { id: 7, mainFrame: frame, isDestroyed: () => false, send: () => {} })
+    const send = (session: string) => main.emit(DesktopRpcChannel.request, { sender: contents, senderFrame: frame }, { session, message: { _tag: "Ping" } })
+    await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const protocol = yield* RpcServer.Protocol
+      const requests = yield* Queue.unbounded<number>()
+      yield* protocol.run(id => Queue.offer(requests, id).pipe(Effect.asVoid)).pipe(Effect.forkScoped)
+      send(randomUUID())
+      const before = yield* Queue.take(requests)
+      contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false })
+      send(randomUUID())
+      const after = yield* Queue.take(requests)
+      expect(yield* protocol.disconnects.take).toBe(before)
+      contents.emit("did-navigate")
+      yield* Effect.yieldNow()
+      expect([...(yield* protocol.clientIds)]).toEqual([after])
+    }).pipe(Effect.provide(makeElectronRpcServerLayer(main as unknown as IpcMain)), Effect.timeout("3 seconds"))))
   })
 
   it("ignores replies queued for an earlier renderer session", async () => {

@@ -5,6 +5,9 @@ import { Effect, Layer, Mailbox, Option, Runtime, Schema, Scope } from "effect"
 import { randomUUID } from "node:crypto"
 import { DesktopRpcChannel, DesktopRpcEnvelope, DesktopRendererSession } from "./desktop-rpc"
 
+/** Chromium's code for a navigation given up, which leaves the page it started from. */
+const ABORTED = -3
+
 const ipcTransportError = (message: string, cause: unknown): RpcClientError.RpcClientError =>
   new RpcClientError.RpcClientError({
     reason: "Protocol",
@@ -74,19 +77,31 @@ export const makeElectronRpcServerLayer = (
           let window = windows.get(webContents.id)
           if (!window) {
             const retire = () => { const active = windows.get(webContents.id)?.active; if (active) forgetClient(active.id) }
-            const navigation = (details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
-              if (details.isMainFrame && !details.isSameDocument) retire()
+            // A navigation may be refused once started, leaving the page as it was. Only one that happens, or that
+            // fails and leaves an error in the page's place, retires the page's client: the one it started from, as
+            // the next page's may already have asked for something.
+            let leaving: number | undefined
+            const navigationStarted = (details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+              if (details.isMainFrame && !details.isSameDocument) leaving = windows.get(webContents.id)?.active?.id
             }
+            const navigated = () => { if (leaving !== undefined) forgetClient(leaving); leaving = undefined }
             const destroyed = () => { retire(); windows.get(webContents.id)?.dispose(); windows.delete(webContents.id) }
+            const navigationFailed = (_event: unknown, code: number, _description: string, _url: string, isMainFrame: boolean) => {
+              if (isMainFrame && code !== ABORTED) navigated()
+            }
             const dispose = () => {
               webContents.removeListener("render-process-gone", retire)
-              webContents.removeListener("did-start-navigation", navigation)
+              webContents.removeListener("did-start-navigation", navigationStarted)
+              webContents.removeListener("did-navigate", navigated)
+              webContents.removeListener("did-fail-load", navigationFailed)
               webContents.removeListener("destroyed", destroyed)
             }
             window = { active: undefined, seen: new Set(), dispose }
             windows.set(webContents.id, window)
             webContents.on("render-process-gone", retire)
-            webContents.on("did-start-navigation", navigation)
+            webContents.on("did-start-navigation", navigationStarted)
+            webContents.on("did-navigate", navigated)
+            webContents.on("did-fail-load", navigationFailed)
             webContents.once("destroyed", destroyed)
           }
           if (window.active?.session === session) return window.active.id
