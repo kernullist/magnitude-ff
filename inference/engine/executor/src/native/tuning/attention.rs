@@ -3320,6 +3320,7 @@ mod tests {
                 },
                 key_rounding: crate::RoundingArgs::NONE,
                 widths: crate::planning::AttentionWidths {
+                    output_gate: 0,
                     hidden: 4096,
                     kv_heads: 1,
                     group: 64,

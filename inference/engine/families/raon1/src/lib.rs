@@ -249,6 +249,8 @@ impl Geometry {
             key_heads: heads,
             value_heads: heads,
             width,
+            value_width: None,
+            householder_steps: 1,
             head_mapping: RecurrentHeadMapping::Grouped,
             query_key_value: layer.parts(
                 ("attn_q.weight", &projection),
@@ -278,6 +280,7 @@ impl Geometry {
             },
             key_norm_epsilon: KDA_KEY_NORM_EPSILON,
             norm: self.rms(layer.weight("ssm_norm.weight", &[width])?),
+            gate_norm_order: magnitude_family_contracts::GateNormOrder::NormBeforeGate,
             output_gate: RecurrentGate {
                 projection: GateProjection::Full(layer.weight("ssm_g.weight", &[inner, hidden])?),
                 function: GateFunction::Sigmoid,

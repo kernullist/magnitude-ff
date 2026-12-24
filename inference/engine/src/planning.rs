@@ -5725,6 +5725,7 @@ mod tests {
 
         let make_def = |qkv: WeightDescriptor| {
             let delta = GatedDelta {
+                beta_form: magnitude_family_contracts::BetaForm::Plain,
                 convolution_width: 4,
                 key_heads: NK,
                 value_heads: NV,

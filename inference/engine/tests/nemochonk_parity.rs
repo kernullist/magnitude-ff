@@ -1589,6 +1589,7 @@ fn nemochonk_2gpu_auto_mesh_e2e() {
                     frequency_penalty: 0.0,
                     seed: 0,
                 },
+                suppressed_scripts: Default::default(),
                 stops: Vec::new(),
                 end_of_generation: EndOfGeneration::Stop,
                 reasoning_budget: None,

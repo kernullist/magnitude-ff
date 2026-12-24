@@ -1315,7 +1315,7 @@ mod tests {
     fn pad_matrix_appends_zero_columns_and_rows() {
         let weight = descriptor(&[3, 3], vec![ImportTransform::PadMatrix { rows: 1, columns: 1 }]);
         assert_eq!(admit(&weight, &[2, 2], Element::f32()).unwrap(), vec![3, 3]);
-        let out = apply(&weight, &[2, 2], f32s(&[1.0, 2.0, 3.0, 4.0]), None, &[]).unwrap();
+        let out = apply(&weight, &[2, 2], tb(f32s(&[1.0, 2.0, 3.0, 4.0])), None, &[]).unwrap();
         assert_eq!(out, f32s(&[1.0, 2.0, 0.0, 3.0, 4.0, 0.0, 0.0, 0.0, 0.0]));
         let q8 = Element::named("gguf_q8_0").unwrap();
         let blocks = descriptor(&[2, 96], vec![ImportTransform::PadMatrix { rows: 0, columns: 32 }]);
@@ -1323,7 +1323,7 @@ mod tests {
         let ragged = descriptor(&[2, 80], vec![ImportTransform::PadMatrix { rows: 0, columns: 16 }]);
         assert!(admit(&ragged, &[2, 64], q8).is_err());
         let codes: Vec<u8> = (0..2 * 2 * 34).map(|byte| byte as u8).collect();
-        let out = apply(&blocks, &[2, 64], codes.clone(), None, &[]).unwrap();
+        let out = apply(&blocks, &[2, 64], tb(&codes), None, &[]).unwrap();
         assert_eq!(out.len(), 2 * 3 * 34);
         assert_eq!(&out[..68], &codes[..68]);
         assert!(out[68..102].iter().all(|&byte| byte == 0));
@@ -1338,7 +1338,7 @@ mod tests {
             vec![ImportTransform::PadMatrix { rows: 1, columns: 0 }, ImportTransform::RepeatRows { times: 2 }],
         );
         assert_eq!(admit(&weight, &[2, 2], Element::f32()).unwrap(), vec![6, 2]);
-        let out = apply(&weight, &[2, 2], f32s(&[1.0, 2.0, 3.0, 4.0]), None, &[]).unwrap();
+        let out = apply(&weight, &[2, 2], tb(f32s(&[1.0, 2.0, 3.0, 4.0])), None, &[]).unwrap();
         let once = [1.0, 2.0, 3.0, 4.0, 0.0, 0.0];
         assert_eq!(out, f32s(&[once, once].concat()));
     }
