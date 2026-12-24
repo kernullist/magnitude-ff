@@ -69,6 +69,7 @@ export const serviceKorean: Readonly<Record<string, string>> = {
   "Untested": "검증되지 않음",
   "The inference stream ended before the response finished.": "응답이 끝나기 전에 추론 연결이 끊겼습니다.",
   "These settings could not be used for this model.": "이 설정은 이 모델에 사용할 수 없습니다.",
+  "This answer has looked at the windows as often as it may.": "이번 답변에서 볼 수 있는 횟수를 모두 썼습니다.",
   "That window has closed.": "그 창이 닫혔습니다.",
   "That window took too long to read.": "창을 읽는 데 너무 오래 걸렸습니다.",
   "Windows does not allow that window to be read.": "Windows가 그 창을 읽지 못하게 막았습니다.",

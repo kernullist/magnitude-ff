@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BunContext } from "@effect/platform-bun"
-import { Effect, Layer, Option, Ref, Schema, Stream } from "effect"
+import { Effect, Fiber, Layer, Option, Ref, Schema, Stream } from "effect"
 import { Database } from "bun:sqlite"
 import { describe, expect, it } from "vitest"
 import { SessionId } from "@magnitudedev/acn-protocol/schemas/identifier"
@@ -171,6 +171,32 @@ describe("chats kept before the agent", () => {
       return (yield* list).sessions.map((session) => session.id).sort()
     }))
     expect(result).toEqual(["three", "two"])
+  })
+
+  it("stay deleted when deleted while others still arrive, or when the earlier file was busy", async () => {
+    const rows = (id: string): ReadonlyArray<Row> => [asked(`m-${id}`, 0, `secret-${id}`), began(`r-${id}`, 1), wrote(`r-${id}`, 2, "text", "ok"), finished(`r-${id}`, 3)]
+    const ids = Array.from({ length: 30 }, (_, index) => `chat${index}`)
+    const root = await history(3, Object.fromEntries(ids.map((id) => [id, { title: id, rows: rows(id) }])))
+    const left = () => { const db = new Database(join(root, "chats.sqlite")); const all = db.query("SELECT session_id AS id FROM sessions").all() as { id: string }[]; db.close(); return all.map(({ id }) => id) }
+    const { result } = await inFolder(root, Effect.gen(function* () {
+      const sessions = yield* Sessions
+      const arriving = yield* Effect.fork(bring)
+      const first = yield* Effect.repeat(Effect.delay(list, "5 millis"), { until: (page) => page.sessions.length > 0 })
+      const gone = first.sessions[0]!.id
+      yield* sessions.remove(gone)
+      yield* Fiber.join(arriving)
+      expect(left()).not.toContain(gone)
+      expect((yield* list).sessions).toHaveLength(29)
+      return gone
+    }))
+    writeFileSync(join(root, "chats-imported.json"), JSON.stringify({ version: 1, chats: ids, removing: ["chat7"] }))
+    const again = await inFolder(root, Effect.gen(function* () {
+      expect(yield* bring).toBe(0)
+      return (yield* list).sessions.map((entry) => entry.id as string)
+    }))
+    expect(again.result).not.toContain(result)
+    expect(left()).not.toContain("chat7")
+    expect(JSON.parse(readFileSync(join(root, "chats-imported.json"), "utf8")).removing).toEqual([])
   })
 
   it("come without the ones that can't be read, and from no file at all", async () => {

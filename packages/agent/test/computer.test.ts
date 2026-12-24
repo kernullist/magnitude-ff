@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BunContext } from "@effect/platform-bun"
-import { Effect, Layer, Option, Ref, Schema, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Ref, Schema, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { MessageId, SessionId } from "@magnitudedev/acn-protocol/schemas/identifier"
 import { ServingModelId } from "@magnitudedev/acn-protocol/schemas/serving-usage"
@@ -25,7 +25,7 @@ const models = Schema.decodeUnknownSync(Native.OpenAiModelsResponse)({ object: "
 const settings = { temperature: Option.none(), maxOutputTokens: Option.none(), topP: Option.none(), topK: Option.none(), minP: Option.none(), repetitionPenalty: Option.none(), presencePenalty: Option.none(), frequencyPenalty: Option.none(), seed: Option.none(), stop: [] }
 const session = SessionId.make("looks")
 
-const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletionChunk>>, look: (tool: string) => ToolResult) => {
+const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletionChunk> | Stream.Stream<Native.ChatCompletionChunk>>, look: (tool: string) => ToolResult) => {
   const root = await mkdtemp(join(tmpdir(), "magnitude-looks-"))
   const requests = Ref.unsafeMake<ReadonlyArray<Native.ChatCompletionRequest>>([])
   const allowed = new Set<string>()
@@ -34,7 +34,10 @@ const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletion
     SessionStoreLive.pipe(Layer.provide(Layer.mergeAll(Layer.succeed(GlobalStorage, makeGlobalStorage({ root })), BunSqliteDriverLayer, BunContext.layer))),
     Layer.succeed(AgentInference, {
       models: Effect.succeed(models),
-      generate: (request) => Stream.unwrap(Effect.map(Ref.getAndUpdate(requests, (all) => [...all, request]), (before) => Stream.fromIterable(script[Math.min(before.length, script.length - 1)]!))),
+      generate: (request) => Stream.unwrap(Effect.map(Ref.getAndUpdate(requests, (all) => [...all, request]), (before) => {
+        const step = script[Math.min(before.length, script.length - 1)]!
+        return Stream.StreamTypeId in step ? step : Stream.fromIterable(step)
+      })),
     }),
     Layer.succeed(InferenceObserver, { hold: Effect.void, record: () => Effect.void }),
     Layer.succeed(SessionListObserver, { changed: Effect.void }),
@@ -111,6 +114,67 @@ describe("looking at the computer", () => {
     expect(seen.runs).toHaveLength(3)
     expect(all.map((request) => Option.getOrNull(request.tool_choice as Option.Option<unknown>))).toEqual(["auto", "auto", "auto", "none"])
     expect(shown(all[1]!)).toContain("Error: Not allowed. Answer without it.")
+  })
+
+  it("belongs to one message: neither the answer under way nor the next message's has it", async () => {
+    // m1 may not look; m2, queued behind it, may; m3, queued behind that, may not.
+    const gate = Effect.runSync(Deferred.make<void>())
+    const { layer, requests, allowed, seen } = await harness([
+      Stream.concat(Stream.fromIterable([chunk({ content: "wait" })]), Stream.unwrap(Effect.as(Deferred.await(gate), Stream.fromIterable(calls("list_windows"))))),
+      calls("list_windows"), says("done"),
+    ], () => succeeded)
+    allowed.add("m2")
+    await Effect.runPromise(Effect.gen(function* () {
+      yield* send("m1", "hi")
+      yield* Effect.repeat(Effect.delay(Ref.get(requests), "20 millis"), { until: (all) => all.length === 1 })
+      yield* send("m2", "창 봐줘")
+      expect(seen.sessions).toBe(0)
+      yield* Deferred.succeed(gate, undefined)
+      yield* settled
+    }).pipe(Effect.provide(layer)))
+    const [first, second, third] = await Effect.runPromise(Ref.get(requests))
+    expect(names(first!)).toEqual([])
+    // m1's own call was refused; m2's answer looked once.
+    expect(seen.runs).toEqual(["list_windows"])
+    expect(names(second!)).toContain("list_windows")
+    expect(shown(third!)).toContain("SECRET-4471")
+  })
+
+  it("ends when a step takes another message, and what it showed goes with it", async () => {
+    const gate = Effect.runSync(Deferred.make<void>())
+    const { layer, requests, allowed, seen } = await harness([
+      calls("list_windows"),
+      Stream.concat(Stream.fromIterable([chunk({ content: "wait" })]), Stream.unwrap(Effect.as(Deferred.await(gate), Stream.fromIterable([chunk({}, "stop")])))),
+      says("done"),
+    ], () => succeeded)
+    allowed.add("m1")
+    await Effect.runPromise(Effect.gen(function* () {
+      yield* send("m1", "창 봐줘")
+      yield* Effect.repeat(Effect.delay(Ref.get(requests), "20 millis"), { until: (all) => all.length === 2 })
+      yield* send("m2", "다른 얘기")
+      yield* Deferred.succeed(gate, undefined)
+      yield* Effect.repeat(Effect.delay(Ref.get(requests), "20 millis"), { until: (all) => all.length === 3 })
+      yield* settled
+    }).pipe(Effect.provide(layer)))
+    const [, second, third] = await Effect.runPromise(Ref.get(requests))
+    expect(shown(second!)).toContain("SECRET-4471")
+    expect(names(third!)).toEqual([])
+    expect(shown(third!)).not.toContain("SECRET-4471")
+    expect(seen).toMatchObject({ sessions: 1, open: 0 })
+  })
+
+  it("ends with its session, even while someone still watches it", async () => {
+    const { layer, allowed, seen, requests } = await harness([Stream.never], () => succeeded)
+    allowed.add("m1")
+    await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const sessions = yield* Sessions
+      yield* send("m1", "창 봐줘")
+      yield* Effect.forkScoped(Stream.runDrain(sessions.watch(session)))
+      yield* Effect.repeat(Effect.delay(Ref.get(requests), "20 millis"), { until: (all) => all.length === 1 })
+      expect(seen.open).toBe(1)
+      yield* sessions.remove(session)
+      yield* Effect.repeat(Effect.delay(Effect.sync(() => seen.open), "20 millis"), { until: (open) => open === 0 }).pipe(Effect.timeout("3 seconds"))
+    })).pipe(Effect.provide(layer)))
   })
 
   it("refuses a model that has no tools, keeping the message", async () => {

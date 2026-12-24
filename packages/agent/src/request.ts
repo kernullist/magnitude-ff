@@ -30,7 +30,7 @@ import { lastToolMode, modeAtCompactionCut, type ToolMode, visibleEntries, type 
 import { scriptsToSuppress } from "./scripts"
 import type { EphemeralSkillsState } from "./services"
 import { toolkit, toolNames } from "./tools"
-import { documentText } from "./tools/documents"
+import { documentText, isDocument } from "./tools/documents"
 import { cutText } from "./tools/output"
 import { renderSkillSnapshot } from "./tools/skill"
 
@@ -100,12 +100,37 @@ const modeReminder = (mode: ToolMode, transition = true) => reminder(mode === "f
 
 const reminder = (text: string) => `<system-reminder>\n${text}\n</system-reminder>`
 
+/** The text of an attached document as a request holds it: cut to its share, or none when it can't be read. */
+type DocumentShare = Option.Option<{ readonly text: string; readonly cut: boolean }>
+
 /**
- * The most text of one attached document put in a request for a model that has no tool to read the rest with: half of
- * its context, and no more than a text file may hold.
+ * The attached documents' text, for a model that has no tool to read them with. All of them together take at most half
+ * of its context. The newest message's come first; those of one message share what is left, a short one leaving its rest.
  */
-const documentLimitBytes = (contextLength: Option.Option<number>) =>
-  Math.min(MAX_TEXT_FILE_UPLOAD_BYTES, Math.floor(Option.getOrElse(contextLength, () => 32_768) * CHARS_PER_TOKEN / 2))
+const documentShares = (
+  entries: ReadonlyArray<WindowEntry>,
+  contextLength: Option.Option<number>,
+  read: (file: StoredFile) => Effect.Effect<Option.Option<string>>,
+) => Effect.gen(function* () {
+  const shares = new Map<StoredFile["id"], DocumentShare>()
+  let left = Math.floor(Option.getOrElse(contextLength, () => 32_768) * CHARS_PER_TOKEN / 2)
+  for (const entry of entries.toReversed()) {
+    if (entry._tag !== "user") continue
+    const documents = entry.parts.flatMap((part) => part._tag === "file" && isDocument(Option.getOrElse(part.file.name, () => "")) ? [part.file] : [])
+    const texts = yield* Effect.forEach(documents, (file) => Effect.map(read(file), Option.map((text) => ({ text, bytes: Buffer.byteLength(text) }))))
+    const bySize = documents.map((file, index) => ({ file, content: texts[index]! }))
+      .sort((a, b) => Option.match(a.content, { onNone: () => 0, onSome: ({ bytes }) => bytes }) - Option.match(b.content, { onNone: () => 0, onSome: ({ bytes }) => bytes }))
+    bySize.forEach(({ file, content }, index) => {
+      shares.set(file.id, Option.map(content, ({ text, bytes }) => {
+        const each = Math.floor(left / (bySize.length - index))
+        const cut = cutText(text, each, "head")
+        left -= Math.min(bytes, each)
+        return { text: cut.text, cut: cut.cut }
+      }))
+    })
+  }
+  return shares
+})
 
 const isImageFile = (file: StoredFile) => file.mediaType.startsWith("image/")
 
@@ -268,16 +293,27 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
   })
   const images = [...summaryImages, ...entries.flatMap(imagesOfEntry)]
   const dropped = droppedImageIds(images)
+  const documents = tools ? new Map<StoredFile["id"], DocumentShare>() : yield* documentShares(entries, input.capabilities.contextLength, (file) =>
+    fs.readFile(blobFilePath(path, input.sessionDirectory, file.id)).pipe(
+      Effect.option,
+      Effect.flatMap(Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (bytes) => documentText(Option.getOrElse(file.name, () => file.id), bytes),
+      })),
+      Effect.map(Option.map(({ text }) => text)),
+    ))
 
   const renderFile = (file: StoredFile): Effect.Effect<ReadonlyArray<Part>> => Effect.gen(function* () {
     const absPath = blobFilePath(path, input.sessionDirectory, file.id)
     const label = Option.getOrElse(file.name, () => file.id)
+    // Only a model that may open files is told where one is.
+    const place = chatting ? "" : `, saved at ${absPath}`
 
     if (isImageFile(file)) {
       const dims = Option.isSome(file.width) && Option.isSome(file.height)
         ? `, ${file.width.value}x${file.height.value}`
         : ""
-      const anchor = `[Image: ${label}, saved at ${absPath}${dims}]`
+      const anchor = `[Image: ${label}${place}${dims}]`
       if (!input.capabilities.vision) {
         return [{ type: "text", text: `${anchor}\n[This model cannot view images.]` }]
       }
@@ -298,23 +334,18 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
       const bytes = yield* fs.readFile(absPath).pipe(Effect.option)
       if (Option.isSome(bytes) && !bytes.value.includes(0) && isUtf8(bytes.value)) {
         const text = new TextDecoder().decode(bytes.value)
-        return [{ type: "text", text: `[Attached file: ${label}, saved at ${absPath}]\n${text}\n[End of ${label}]` }]
+        return [{ type: "text", text: `[Attached file: ${label}${place}]\n${text}\n[End of ${label}]` }]
       }
     }
 
-    const header = `[Attached file: ${label} (${file.mediaType}), saved at ${absPath}]`
+    const header = `[Attached file: ${label} (${file.mediaType})${place}]`
     if (tools) return [{ type: "text", text: header }]
     // Without a tool to read it with, a document is only what its text here says.
-    const bytes = yield* fs.readFile(absPath).pipe(Effect.option)
-    const document = Option.isSome(bytes) ? yield* documentText(label, bytes.value) : Option.none()
     return [{
       type: "text",
-      text: Option.match(document, {
+      text: Option.match(documents.get(file.id) ?? Option.none(), {
         onNone: () => `${header}\n[Its contents can't be read in this conversation.]`,
-        onSome: ({ text }) => {
-          const cut = cutText(text, documentLimitBytes(input.capabilities.contextLength), "head")
-          return `${header}\n${cut.text}\n${cut.cut ? "[The rest is too long to show.]\n" : ""}[End of ${label}]`
-        },
+        onSome: ({ text, cut }) => `${header}\n${text}\n${cut ? "[The rest is too long to show.]\n" : ""}[End of ${label}]`,
       }),
     }]
   })

@@ -23,7 +23,7 @@ import {
 import { MAX_TOOL_CALLS_PER_TURN } from "@magnitudedev/acn-protocol/schemas/transcript"
 import { type SessionStoreError } from "@magnitudedev/storage"
 import { observedCapabilities, type AgentModelCapabilities } from "./capabilities"
-import { isComputerTool, keepResult } from "./computer"
+import { isComputerTool, keepResult, mustAnswer } from "./computer"
 import { ActivityAmbient, AgentEngine, DeliveryNeeded, StepRequested, ToolCallReady } from "./engine"
 import { saveImage } from "./images"
 import { type AssembledCall, callModel, type CallHooks, type Report } from "./model-call"
@@ -364,6 +364,12 @@ const executeTool = (
     // model in memory; the log keeps only that it happened.
     const looking = Option.getOrUndefined(yield* Ref.get(current.looking))
     if (looking !== undefined && isComputerTool(call.name)) {
+      if (mustAnswer(looking)) {
+        return {
+          _tag: "failed", message: "This answer has looked at the windows as often as it may.",
+          content: Option.none(), details: Option.none(),
+        } satisfies ToolCallOutcome
+      }
       const result = yield* restore(looking.session.run(call.name, call.input))
       keepResult(looking, call.callId, result)
       return result._tag === "succeeded"
@@ -497,7 +503,12 @@ const runCompaction = (args: {
     const window = yield* args.read.get(Window)
     const keepTail = compactionTailTokens(Option.getOrUndefined(args.config.capabilities.contextLength))
     const through = selectCompactionThrough(window, keepTail)
-    const summaryWindow = Option.flatMap(through, (boundary) => sliceForCompaction(window, boundary))
+    // What the model may do now, which may be less than when the last step ran.
+    const { mode } = yield* SubscriptionRef.get(args.current.preferences)
+    const summaryWindow = Option.map(
+      Option.flatMap(through, (boundary) => sliceForCompaction(window, boundary)),
+      (sliced): WindowState => ({ ...sliced, mode }),
+    )
     if (Option.isNone(through) || Option.isNone(summaryWindow)) {
       if (args.forced) {
         yield* endTurnIfRunning(args.transact, args.turnId, { _tag: "failed", reason: "compaction_failed" })

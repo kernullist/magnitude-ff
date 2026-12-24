@@ -213,10 +213,11 @@ export const isDocument = (path: string) => extensionOf(path) in READERS
 
 /**
  * The last few documents read, by their bytes: the agent reads a long document a page at a time, and
- * opening a large workbook again for every page would take seconds each time.
+ * opening a large workbook again for every page would take seconds each time. A conversation without tools sends
+ * the text of its documents with every message.
  */
 const recent: Array<{ readonly key: string; readonly text: DocumentText }> = []
-const RECENT_DOCUMENTS = 4
+const RECENT_DOCUMENTS = 12
 
 const contentKey = (path: string, bytes: Uint8Array) => `${extensionOf(path)}:${bytes.length}:${createHash("sha1").update(bytes).digest("base64url")}`
 

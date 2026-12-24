@@ -274,9 +274,8 @@ interface Instance {
   readonly pendingSend: Ref.Ref<Option.Option<AcceptedSend>>
   readonly contextLimit: SubscriptionRef.SubscriptionRef<Option.Option<number>>
   readonly backoff: BackoffWake
-  /** Lets the answer to this message look at the computer, and takes that back. */
-  readonly look: (messageId: MessageId) => Effect.Effect<void>
-  readonly endLook: Effect.Effect<void>
+  /** The messages waiting for a step whose answer may look at the computer. */
+  readonly mayLook: Set<MessageId>
   readonly closed: Effect.Effect<Closure<SessionStoreError>>
   readonly removed: Effect.Effect<void, SessionStorageFailed>
   readonly facade: ReturnType<typeof AgentFacade.make>
@@ -378,29 +377,41 @@ export const SessionsLive = Layer.scoped(
           onNone: () => Effect.void,
           onSome: ({ end }) => Effect.asVoid(Effect.forkIn(end, instanceScope)),
         })))
-        const look = (messageId: MessageId) => Effect.gen(function* () {
-          if (Option.isNone(computer)) return
-          yield* endLook
+        const beginLook = (host: AgentComputer) => Effect.gen(function* () {
           const own = yield* Scope.fork(instanceScope, ExecutionStrategy.sequential)
-          const session = yield* Scope.extend(computer.value.session, own)
-          yield* Ref.set(looking, Option.some(startLooking(messageId, session, Scope.close(own, Exit.void))))
+          const session = yield* Scope.extend(host.session, own)
+          yield* Ref.set(looking, Option.some(startLooking(session, Scope.close(own, Exit.void))))
         })
-        // A look covers the steps that answer its message: from the one that takes it to the end of that turn.
-        const followLook = (event: AgentEvent) => Effect.flatMap(Ref.get(looking), Option.match({
-          onNone: () => Effect.void,
-          onSome: (current) => {
-            switch (event._tag) {
-              case "step_started":
-                return Effect.sync(() => { current.delivered = true })
-              case "message_withdrawn":
-                return event.messageId === current.messageId ? endLook : Effect.void
-              case "turn_ended":
-                return current.delivered || event.outcome._tag === "interrupted" ? endLook : Effect.void
-              default:
-                return Effect.void
+        // Messages no step has taken yet, and those of them whose answer may look. A look begins with the step that
+        // takes its message, and covers no other: a step that takes another message ends it.
+        const waiting = new Set<MessageId>()
+        const mayLook = new Set<MessageId>()
+        const followLook = (event: AgentEvent) => Effect.suspend(() => {
+          switch (event._tag) {
+            case "message_sent":
+              waiting.add(event.messageId)
+              return Effect.void
+            case "message_withdrawn":
+              waiting.delete(event.messageId)
+              mayLook.delete(event.messageId)
+              return Effect.void
+            case "step_started": {
+              if (waiting.size === 0) return Effect.void
+              const looks = [...waiting].some((id) => mayLook.has(id))
+              waiting.clear()
+              mayLook.clear()
+              return Effect.zipRight(endLook, looks && Option.isSome(computer) ? beginLook(computer.value) : Effect.void)
             }
-          },
-        }))
+            case "turn_ended":
+              if (event.outcome._tag === "interrupted") {
+                waiting.clear()
+                mayLook.clear()
+              }
+              return endLook
+            default:
+              return Effect.void
+          }
+        })
         const directory = store.directory(sessionId)
         const log = store.session(sessionId)
 
@@ -464,6 +475,9 @@ export const SessionsLive = Layer.scoped(
 
         const facade = AgentFacade.make({ runtime })
 
+        // However the session closes, as by being deleted while someone still watches it.
+        yield* Effect.forkScoped(Effect.zipRight(runtime.closed, endLook))
+
         // Dedicated Turn-only running subscription for list updates (never reads all projections on token deltas).
         yield* Effect.forkScoped(facade.queries.running.changes().pipe(
           Stream.changes,
@@ -496,8 +510,7 @@ export const SessionsLive = Layer.scoped(
           pendingSend,
           contextLimit,
           backoff,
-          look,
-          endLook,
+          mayLook,
           closed: runtime.closed,
           removed: Effect.mapError(removed, storageFailed),
           facade,
@@ -619,7 +632,7 @@ export const SessionsLive = Layer.scoped(
           const accepted = yield* decide(instance, request.sessionId, instance.facade.mutations.run(Commands.send({
             messageId: request.messageId, parts: materialized.parts,
             // Before the message is there to answer, so that its first step can look.
-            onAccept: Effect.zipRight(looks ? instance.look(request.messageId) : Effect.void, Ref.set(instance.pendingSend, Option.some({
+            onAccept: Effect.zipRight(looks ? Effect.sync(() => { instance.mayLook.add(request.messageId) }) : Effect.void, Ref.set(instance.pendingSend, Option.some({
               step: { model: request.model, params, capabilities }, preferences: config,
             }))),
           })))
@@ -631,7 +644,7 @@ export const SessionsLive = Layer.scoped(
             ? removeBlobs(directory, materialized.createdBlobIds).pipe(Effect.provide(platform))
             : Effect.void),
           // A message that was not kept leaves no look behind for the next one.
-          Effect.tapErrorCause(() => looks ? instance.endLook : Effect.void),
+          Effect.tapErrorCause(() => Effect.sync(() => { instance.mayLook.delete(request.messageId) })),
           Effect.map((outcome) => outcome.cwd),
           // Once committed, the message owns its blobs even if the RPC disconnects.
           Effect.uninterruptible,

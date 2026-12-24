@@ -128,9 +128,30 @@ describe("only talking", () => {
     const pdf = await attached("보고서.pdf", minimalPdf("Quarterly total 4471"), "application/pdf")
     expect(JSON.stringify((await build([asked("요약해줘", pdf)])).messages)).toContain("Quarterly total 4471")
     expect(JSON.stringify((await build([asked("요약해줘", pdf)], "full")).messages)).not.toContain("Quarterly total 4471")
+    expect(JSON.stringify((await build([asked("요약해줘", pdf)])).messages)).not.toContain("saved at")
     const zip = await attached("a.zip", "PK", "application/zip")
     expect(JSON.stringify((await build([asked("이거 뭐야", zip)])).messages)).toContain("can't be read in this conversation")
   })
+})
+
+describe("documents without a tool to read them", () => {
+  it("share half of the context, the newest first, a short one whole", async () => {
+    const long = (word: string) => minimalPdf(`${word} `.repeat(9000))
+    const first = await attached("first.pdf", long("alpha"), "application/pdf")
+    const second = await attached("second.pdf", long("bravo"), "application/pdf")
+    const note = await attached("note.pdf", minimalPdf("charlie-4471"), "application/pdf")
+    const text = async (...entries: WindowEntry[]) => JSON.stringify((await build(entries)).messages)
+    const count = (all: string, word: string) => all.split(word).length - 1
+    const together = await text(asked("비교해줘", first, second, note))
+    expect(together).toContain("charlie-4471")
+    expect(count(together, "alpha")).toBeGreaterThan(1000)
+    expect(Math.abs(count(together, "alpha") - count(together, "bravo"))).toBeLessThan(10)
+    expect(together.length).toBeLessThan(32768 * 3 / 2 + 5000)
+    // A short document added later leaves the earlier one there.
+    const later = await text(asked("요약해줘", first), answered("ok"), asked("이건?", note))
+    expect(later).toContain("charlie-4471")
+    expect(count(later, "alpha")).toBeGreaterThan(1000)
+  }, 30_000)
 })
 
 /** A PDF of one page holding one line. */
@@ -139,7 +160,7 @@ function minimalPdf(line: string): string {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${300 + line.length * 12} 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ]

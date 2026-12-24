@@ -552,6 +552,21 @@ describe("turn control", () => {
     expect(result.running.session.running).toBe(true)
   })
 
+  it("tries a message again after one that could not fit, instead of starting turns without end", async () => {
+    const ready = Effect.runSync(Deferred.make<void>())
+    Effect.runSync(Deferred.succeed(ready, undefined))
+    const tooLong: Script = { chunks: [], hang: false, failWhen: ready, failure: { type: "context_exceeded", message: "Too long.", retryable: false } }
+    const { layer, requests } = await harness([tooLong, answers("ok")])
+    await Effect.runPromise(Effect.gen(function* () {
+      yield* send("m1", "far too long")
+      yield* until((view) => !view.session.running && view.transcript.entries.some((entry) => entry._tag === "notice" && entry.kind === "compaction_failed"))
+      yield* send("m2", "short")
+      const view = yield* until((view) => !view.session.running && view.transcript.entries.some((entry) => entry._tag === "step" && partText(entry.parts) === "ok"))
+      expect(view.transcript.entries.filter((entry) => entry._tag === "notice")).toHaveLength(1)
+    }).pipe(Effect.provide(layer)))
+    expect((await Effect.runPromise(Ref.get(requests))).length).toBe(2)
+  })
+
   it("pauses a turn after 100 tool calls and continues in a new turn when the user writes", async () => {
     const empty = await mkdtemp(join(tmpdir(), "magnitude-agent-empty-"))
     const globs = { chunks: [chunk({ tool_calls: [{ index: 0, id: "g", type: "function", function: { name: "glob", arguments: JSON.stringify({ pattern: "*.nothing", path: empty }) } }] }), chunk({}, "tool_calls")], hang: false }

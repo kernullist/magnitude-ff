@@ -351,7 +351,11 @@ export const Window = AgentEngine.Projection.singleton({
       return Projection.set<WindowState>({ ...ended, forcedCompaction })
     }),
     on.event("turn_ended", ({ event, state }) => {
-      if (event.outcome._tag !== "interrupted") return Projection.keep
+      if (event.outcome._tag !== "interrupted") {
+        // Nothing could be compacted, so the next turn tries as it is. Forcing it again would end every turn before a
+        // step, and one after another would start for a message still waiting.
+        return state.forcedCompaction ? Projection.set<WindowState>({ ...state, forcedCompaction: false }) : Projection.keep
+      }
       return Projection.set<WindowState>({
         ...state,
         // User Stop withdraws pending messages; shutdown leaves pending messages intact.

@@ -60,21 +60,18 @@ export const AgentComputer = Context.GenericTag<AgentComputer>("@magnitudedev/ag
 const LOOK_LIMIT = 10
 const FAILURE_LIMIT = 3
 
-/** One message's look under way. It covers the steps that answer the message, and ends with their turn. */
+/** One message's look under way. It covers the steps that answer the message: until their turn ends or takes another message. */
 export interface Looking {
-  readonly messageId: MessageId
   readonly session: ComputerSession
   readonly end: Effect.Effect<void>
-  /** Whether a step has taken the message: until then, the running turn's end is not its answer's. */
-  delivered: boolean
   /** What each look told the model, by call: held here alone. */
   readonly results: Map<ToolCallId, string>
   looks: number
   failures: number
 }
 
-export const startLooking = (messageId: MessageId, session: ComputerSession, end: Effect.Effect<void>): Looking =>
-  ({ messageId, session, end, delivered: false, results: new Map(), looks: 0, failures: 0 })
+export const startLooking = (session: ComputerSession, end: Effect.Effect<void>): Looking =>
+  ({ session, end, results: new Map(), looks: 0, failures: 0 })
 
 /** Whether the model has looked enough, or failed to too often, and must answer with what it has. */
 export const mustAnswer = ({ looks, failures }: Looking) => looks >= LOOK_LIMIT || failures >= FAILURE_LIMIT
