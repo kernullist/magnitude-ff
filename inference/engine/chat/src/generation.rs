@@ -1,7 +1,8 @@
 //! Numerical generation options for a prepared chat request, bounded by the
 //! loaded model.
 use super::{ByteBpeTokenizer, ChatError, GenerationControls, PreparedChat};
-use magnitude_generation::{Method, MethodChoice, Options, Sampling, Shaping};
+use magnitude_generation::{Method, MethodChoice, Options, Sampling, Shaping, TokenId};
+use std::collections::BTreeSet;
 
 /// Host-selected generation method policy. The concrete proposal width is
 /// resolved per request because the qualified defaults differ for greedy and
@@ -126,10 +127,22 @@ pub fn generation_options(
     } else {
         Sampling::Categorical
     };
-    let reasoning_budget = controls
-        .reasoning_budget
-        .map(|tokens| chat.reasoning_budget(tokenizer, tokens))
-        .transpose()?;
+    let unwritten: BTreeSet<TokenId> = controls
+        .suppressed_scripts
+        .iter()
+        .flat_map(|script| tokenizer.script_tokens(*script))
+        .collect();
+    let reasoning_budget = if controls.reasoning_budget.is_some() || !unwritten.is_empty() {
+        chat.reasoning_budget(tokenizer, controls.reasoning_budget, unwritten.clone())?
+    } else {
+        None
+    };
+    if controls.reasoning_budget.is_some() && reasoning_budget.is_none() {
+        return Err(invalid(
+            "the model's template does not delimit reasoning, so a reasoning budget cannot be \
+             enforced",
+        ));
+    }
     if let Some(token) = controls
         .suppressed_tokens
         .iter()
@@ -142,6 +155,10 @@ pub fn generation_options(
     }
     let mut suppressed_tokens = tokenizer.suppressed_tokens().clone();
     suppressed_tokens.extend(&controls.suppressed_tokens);
+    // Without delimited reasoning, everything is the answer.
+    if reasoning_budget.is_none() {
+        suppressed_tokens.extend(unwritten);
+    }
     if reasoning_budget.as_ref().is_some_and(|budget| {
         budget
             .end

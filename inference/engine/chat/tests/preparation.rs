@@ -5,7 +5,7 @@ use magnitude_chat::{
     request::{PromptCache, SamplingControls},
     BpeConfig, ByteBpeTokenizer, ChatError, ChatRequest, EndOfGeneration, Event, FinishReason,
     GenerationControls, Normalization, OutputToken, PieceEncoding, PieceKind, PreparedChat,
-    SpecialTokens, Split, SplitBehavior, TemplateBundle, TemplateSelection, TemplateVariant,
+    Script, SpecialTokens, Split, SplitBehavior, TemplateBundle, TemplateSelection, TemplateVariant,
     TerminalCause, TokenChatStream, TokenId,
 };
 use std::collections::BTreeSet;
@@ -125,6 +125,7 @@ fn controls(sampling: SamplingControls) -> GenerationControls {
         end_of_generation: EndOfGeneration::Stop,
         reasoning_budget: None,
         suppressed_tokens: BTreeSet::new(),
+        suppressed_scripts: BTreeSet::new(),
         prompt_cache: PromptCache::Allowed { partition: None },
     }
 }
@@ -272,6 +273,104 @@ fn request_suppressed_tokens_join_the_tokenizers_and_stay_in_vocabulary() {
         generate(BTreeSet::from([TokenId(tokenizer.vocabulary() as u32)])),
         Err(ChatError::InvalidRequest(_))
     ));
+}
+
+#[test]
+fn a_suppressed_script_excludes_every_piece_that_writes_it() {
+    let mut pieces = support::byte_pieces();
+    let spelled = |text: &str| -> String {
+        text.bytes().map(|byte| support::byte_pieces()[byte as usize].clone()).collect()
+    };
+    pieces.extend([spelled(" 都有"), spelled("の"), spelled("한글"), "<|都|>".into()]);
+    let mut kinds = vec![PieceKind::Normal; 259];
+    kinds.push(PieceKind::Control);
+    let tokenizer = ByteBpeTokenizer::new(BpeConfig {
+        pieces,
+        kinds,
+        stop_tokens: BTreeSet::from([TokenId(259)]),
+        ..config()
+    })
+    .unwrap();
+    let prepared = prepared(&tokenizer, "");
+    let suppressed = |scripts: &[Script]| {
+        generation_options(
+            &prepared,
+            prepared.prompt_tokens(),
+            &GenerationControls {
+                suppressed_scripts: scripts.iter().copied().collect(),
+                ..controls(identity_sampling())
+            },
+            &tokenizer,
+            &limits(&tokenizer, 128),
+        )
+        .unwrap()
+        .suppressed_tokens
+    };
+    assert!(suppressed(&[]).is_empty());
+    // The bytes E4 to E9 begin nothing but Chinese characters. A marker is not writing.
+    let han: BTreeSet<TokenId> = (0xE4..=0xE9).chain([256]).map(TokenId).collect();
+    assert_eq!(suppressed(&[Script::Han]), han);
+    assert_eq!(suppressed(&[Script::Kana]), BTreeSet::from([TokenId(257)]));
+    assert_eq!(suppressed(&[Script::Han, Script::Kana]).len(), han.len() + 1);
+}
+
+#[test]
+fn a_suppressed_script_leaves_reasoning_free_where_the_template_delimits_it() {
+    const DEEPSEEK: &str = include_str!("../../templates/tests/assets/DeepSeek-V3.2.jinja");
+    const QWEN35: &str = include_str!("../../templates/tests/assets/Qwen3.5-4B.jinja");
+
+    let tokenizer = support::byte_tokenizer("<|im_end|>");
+    let bundle = support::bundle(QWEN35, "<|endoftext|>", "<|im_end|>");
+    let chat = PreparedChat::prepare(
+        &bundle,
+        &tokenizer,
+        &ChatRequest::new(vec![serde_json::json!({"role": "user", "content": "hi"})], 0),
+        &TemplateSelection::default(),
+    )
+    .unwrap();
+    let options = generation_options(
+        &chat,
+        chat.prompt_tokens(),
+        &GenerationControls {
+            suppressed_scripts: BTreeSet::from([Script::Han]),
+            ..controls(identity_sampling())
+        },
+        &tokenizer,
+        &limits(&tokenizer, 4096),
+    )
+    .unwrap();
+    assert!(options.suppressed_tokens.is_empty());
+    let reasoning = options.reasoning_budget.unwrap();
+    assert_eq!(reasoning.tokens, None);
+    assert_eq!(reasoning.answer_excludes, (0xE4..=0xE9).map(TokenId).collect());
+    // A tool call the model opens while reasoning ends it.
+    assert_eq!(
+        reasoning.other_ends,
+        [tokenizer.encode("<tool_call>", SpecialTokens::Recognize).unwrap()]
+    );
+
+    // Where the answer is JSON, there is no call to open.
+    let mut request =
+        ChatRequest::new(vec![serde_json::json!({"role": "user", "content": "hi"})], 0);
+    request.json_schema = Some(serde_json::json!({"type": "object"}));
+    let json =
+        PreparedChat::prepare(&bundle, &tokenizer, &request, &TemplateSelection::default()).unwrap();
+    let reasoning = json.reasoning_budget(&tokenizer, None, BTreeSet::new()).unwrap().unwrap();
+    assert!(reasoning.other_ends.is_empty());
+
+    // DeepSeek's calls end reasoning only when it is offered tools.
+    let bundle = support::bundle(DEEPSEEK, "<s>", "<|im_end|>");
+    let mut request =
+        ChatRequest::new(vec![serde_json::json!({"role": "user", "content": "hi"})], 0);
+    for tools in [0, 1] {
+        request.tools = vec![serde_json::json!({"type": "function", "function": {
+            "name": "look", "description": "Look.", "parameters": {"type": "object", "properties": {}}
+        }}); tools];
+        let chat =
+            PreparedChat::prepare(&bundle, &tokenizer, &request, &TemplateSelection::default()).unwrap();
+        let reasoning = chat.reasoning_budget(&tokenizer, None, BTreeSet::new()).unwrap().unwrap();
+        assert_eq!(reasoning.other_ends.len(), tools);
+    }
 }
 
 #[test]

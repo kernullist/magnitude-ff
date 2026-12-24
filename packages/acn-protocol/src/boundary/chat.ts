@@ -44,6 +44,13 @@ export const RequestedResponseSettings = Schema.Struct({
 })
 export type RequestedResponseSettings = typeof RequestedResponseSettings.Type
 
+/**
+ * What the standard system prompt says about replies in Korean. Instructions that hold it also let the service
+ * keep the model from writing Chinese characters and kana at all; without it, nothing is forbidden.
+ */
+export const KOREAN_REPLY_RULE =
+  "When the user writes in Korean, reply entirely in natural, fluent Korean. Never use Chinese characters (Hanja/Hanzi), Japanese kana, or English words inside Korean sentences; English is allowed only for proper nouns, code and common acronyms."
+
 // IDs are any non-empty string when stored; what may be requested is bounded.
 const chatId = SessionId.pipe(Schema.maxLength(128))
 const messageId = MessageId.pipe(Schema.maxLength(128))

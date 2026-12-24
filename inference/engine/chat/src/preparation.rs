@@ -5,7 +5,7 @@ use super::{
 use magnitude_generation::ReasoningBudget;
 use magnitude_grammar::{CompileReport, Grammar};
 use serde::{Deserialize, Serialize};
-use std::{num::NonZeroU32, ops::Range};
+use std::{collections::BTreeSet, num::NonZeroU32, ops::Range};
 
 /// A compiled output constraint. The execution owner binds it to its own
 /// vocabulary, which must be the one the prefix was tokenized with.
@@ -352,13 +352,15 @@ impl PreparedChat {
         &self.reasoning
     }
 
-    /// The hard reasoning cap for this prompt: the template's reasoning tags as
-    /// tokens, and whether the prompt already opened reasoning.
+    /// What reasoning and the answer are each held to for this prompt, with the
+    /// template's reasoning tags as tokens and whether the prompt already opened
+    /// reasoning. `None` when the template does not delimit reasoning.
     pub fn reasoning_budget(
         &self,
         tokenizer: &ByteBpeTokenizer,
-        tokens: NonZeroU32,
-    ) -> Result<ReasoningBudget, ChatError> {
+        tokens: Option<NonZeroU32>,
+        answer_excludes: BTreeSet<TokenId>,
+    ) -> Result<Option<ReasoningBudget>, ChatError> {
         let description = self.native.description();
         let end = description
             .thinking_ends
@@ -368,27 +370,29 @@ impl PreparedChat {
             (start, Some(end)) if description.supports_thinking && !start.is_empty() => {
                 (start, end)
             }
-            _ => {
-                return Err(ChatError::InvalidRequest(
-                    "the model's template does not delimit reasoning, so a reasoning budget \
-                     cannot be enforced"
-                        .into(),
-                ))
-            }
+            _ => return Ok(None),
         };
         let encode = |text: &str| {
             tokenizer
                 .encode(text.trim(), SpecialTokens::Recognize)
                 .map_err(internal)
         };
-        Ok(ReasoningBudget {
-            tokens: tokens.get(),
+        Ok(Some(ReasoningBudget {
+            tokens: tokens.map(NonZeroU32::get),
+            answer_excludes,
             start: encode(start)?,
             end: encode(end)?,
+            other_ends: description
+                .thinking_ends
+                .iter()
+                .skip(1)
+                .filter(|end| !end.trim().is_empty())
+                .map(|end| encode(end))
+                .collect::<Result<_, _>>()?,
             open: description
                 .generation_prefix
                 .trim_end()
                 .ends_with(start.trim()),
-        })
+        }))
     }
 }

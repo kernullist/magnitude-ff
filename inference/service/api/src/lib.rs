@@ -70,8 +70,8 @@ use magnitude_serving::chat::{
     ChunkFunctionDelta, ChunkToolCall, CompletionFunctionCall, CompletionToolCall,
     FunctionDefinitionRequest, FunctionNameRequest, FunctionToolChoiceRequest, FunctionType,
     GrammarTriggerResponse, ImageUrlRequest, JsonSchemaRequest, NamedFunctionCallRequest,
-    ReasoningEffortRequest, ResponseFormatRequest, StopRequest, StreamOptions, Timings,
-    ToolChoiceModeRequest, ToolChoiceRequest, Usage,
+    ReasoningEffortRequest, ResponseFormatRequest, ScriptRequest, StopRequest, StreamOptions,
+    Timings, ToolChoiceModeRequest, ToolChoiceRequest, Usage,
 };
 use magnitude_serving::properties::{
     DefaultGenerationSettings, Modalities, PropsResponse, TemplateCapabilitiesResponse,
@@ -2032,6 +2032,7 @@ mod document {
             AllowedToolsModeRequest,
             AllowedToolRequest,
             ReasoningEffortRequest,
+            ScriptRequest,
             ResponseFormatRequest,
             JsonSchemaRequest,
             StopRequest,

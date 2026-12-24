@@ -1,6 +1,6 @@
 //! Request-local generation controls that restrict selection independently of
-//! any output grammar: end-of-generation suppression and the hard reasoning
-//! budget. Both compose with the request's grammar constraint as one
+//! any output grammar: end-of-generation suppression, the hard reasoning
+//! budget and tokens kept out of the answer. All compose with the request's grammar constraint as one
 //! [`Constraint`], so every selection path (prefill completion, forced runs,
 //! proposals and verification) observes them without a second mechanism.
 use crate::{Constraint, TokenId};
@@ -19,16 +19,23 @@ pub enum EndOfGeneration {
     Suppress,
 }
 
-/// An engine-enforced cap on reasoning tokens. Reasoning is delimited by the
+/// How a request treats reasoning apart from the answer: an engine-enforced
+/// cap on reasoning tokens, and tokens only the answer excludes. Reasoning is delimited by the
 /// template's start and end tag token sequences; once `tokens` reasoning
 /// tokens have been accepted without the model closing reasoning itself, the
 /// end sequence is forced. There is no automatic mapping from reasoning effort
 /// to a budget: a budget exists only when the caller requested one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReasoningBudget {
-    pub tokens: u32,
+    /// `None` leaves reasoning uncapped.
+    pub tokens: Option<u32>,
+    /// Tokens never selected outside reasoning.
+    pub answer_excludes: BTreeSet<TokenId>,
     pub start: Vec<TokenId>,
     pub end: Vec<TokenId>,
+    /// What else ends reasoning when the model writes it, such as opening a tool
+    /// call. Never forced.
+    pub other_ends: Vec<Vec<TokenId>>,
     /// The prompt already opened reasoning (the generation prefix ends with the
     /// start tag), so counting begins with the first generated token.
     pub open: bool,
@@ -36,16 +43,19 @@ pub struct ReasoningBudget {
 
 impl ReasoningBudget {
     pub fn validate(&self, vocabulary: usize) -> Result<(), String> {
-        if self.tokens == 0
+        if self.tokens == Some(0)
             || self.start.is_empty()
             || self.end.is_empty()
+            || self.other_ends.iter().any(Vec::is_empty)
             || self
                 .start
                 .iter()
                 .chain(&self.end)
+                .chain(self.other_ends.iter().flatten())
+                .chain(&self.answer_excludes)
                 .any(|token| token.0 as usize >= vocabulary)
         {
-            return Err("reasoning budget requires positive tokens and in-vocabulary tags".into());
+            return Err("reasoning budget requires positive tokens and in-vocabulary tokens and tags".into());
         }
         Ok(())
     }
@@ -93,7 +103,14 @@ impl Budget {
     }
 
     fn accept(&mut self, token: TokenId) -> Result<(), String> {
-        let window = self.spec.start.len().max(self.spec.end.len());
+        let window = self
+            .spec
+            .other_ends
+            .iter()
+            .chain([&self.spec.start, &self.spec.end])
+            .map(Vec::len)
+            .max()
+            .unwrap_or(0);
         self.recent.push(token);
         if self.recent.len() > window {
             self.recent.remove(0);
@@ -104,10 +121,10 @@ impl Budget {
                 Phase::Reasoning(0)
             }
             Phase::Before => Phase::Before,
-            Phase::Reasoning(_) if self.recent.ends_with(&self.spec.end) => Phase::After,
+            Phase::Reasoning(_) if self.ended() => Phase::After,
             Phase::Reasoning(count) => {
-                let count = count + 1;
-                if count >= self.spec.tokens {
+                let count = count.saturating_add(1);
+                if self.spec.tokens.is_some_and(|limit| count >= limit) {
                     // A partially emitted end tag is completed, not restarted.
                     let started = (1..self.spec.end.len())
                         .rev()
@@ -133,25 +150,51 @@ impl Budget {
         Ok(())
     }
 
-    /// Tokens of an inner forced run that the budget still admits unchanged.
-    fn admits(&self, tokens: &[TokenId]) -> usize {
-        let mut preview = self.clone();
-        for (index, token) in tokens.iter().enumerate() {
-            if preview.forced_token().is_some() || preview.accept(*token).is_err() {
-                return index;
-            }
-        }
-        tokens.len()
+    fn ended(&self) -> bool {
+        self.spec
+            .other_ends
+            .iter()
+            .chain([&self.spec.end])
+            .any(|end| self.recent.ends_with(end))
+    }
+
+    fn reasoning(&self) -> bool {
+        matches!(self.phase, Phase::Reasoning(_) | Phase::Closing(_))
     }
 }
 
 /// The request's grammar (if any) composed with its generation controls.
 pub(crate) struct Controlled {
     inner: Option<Box<dyn Constraint>>,
-    suppressed: Option<Arc<BTreeSet<TokenId>>>,
+    permitted: Permitted,
     budget: Option<Budget>,
     vocabulary: usize,
     position: usize,
+}
+
+/// What selection may choose, as masks, where the request excludes tokens. Built once: a request may
+/// exclude tens of thousands.
+#[derive(Clone)]
+struct Permitted {
+    reasoning: Option<Arc<[u32]>>,
+    answer: Option<Arc<[u32]>>,
+}
+
+impl Permitted {
+    fn at(&self, budget: Option<&Budget>) -> Option<&Arc<[u32]>> {
+        if budget.is_some_and(Budget::reasoning) {
+            self.reasoning.as_ref()
+        } else {
+            self.answer.as_ref()
+        }
+    }
+
+    /// Whether the token is excluded where `budget` stands.
+    fn excludes(&self, budget: Option<&Budget>, token: TokenId) -> bool {
+        self.at(budget)
+            .and_then(|mask| mask.get(token.0 as usize / 32))
+            .is_some_and(|word| word & (1 << (token.0 % 32)) == 0)
+    }
 }
 
 impl Controlled {
@@ -180,9 +223,17 @@ impl Controlled {
             }
         }
         let position = inner.as_ref().map_or(0, |inner| inner.position());
+        let reasoning = (!suppressed.is_empty()).then(|| except(every(vocabulary), &suppressed));
+        let answer = match budget {
+            Some(budget) if !budget.answer_excludes.is_empty() => {
+                let permitted = reasoning.as_ref().map_or_else(|| every(vocabulary), |mask| mask.to_vec());
+                Some(except(permitted, &budget.answer_excludes))
+            }
+            _ => reasoning.clone(),
+        };
         Ok(Some(Box::new(Self {
             inner,
-            suppressed: (!suppressed.is_empty()).then(|| Arc::new(suppressed)),
+            permitted: Permitted { reasoning, answer },
             budget: budget.cloned().map(Budget::new),
             vocabulary,
             position,
@@ -196,6 +247,24 @@ fn single(vocabulary: usize, token: TokenId) -> Arc<[u32]> {
     mask.into()
 }
 
+/// Every token of the vocabulary.
+fn every(vocabulary: usize) -> Vec<u32> {
+    let mut mask = vec![u32::MAX; vocabulary.div_ceil(32)];
+    if vocabulary % 32 != 0 {
+        *mask.last_mut().unwrap() = (1u32 << (vocabulary % 32)) - 1;
+    }
+    mask
+}
+
+fn except(mut mask: Vec<u32>, tokens: &BTreeSet<TokenId>) -> Arc<[u32]> {
+    for token in tokens {
+        if let Some(word) = mask.get_mut(token.0 as usize / 32) {
+            *word &= !(1 << (token.0 % 32));
+        }
+    }
+    mask.into()
+}
+
 impl Constraint for Controlled {
     fn position(&self) -> usize {
         self.position
@@ -204,7 +273,7 @@ impl Constraint for Controlled {
     fn fork(&self) -> Box<dyn Constraint> {
         Box::new(Self {
             inner: self.inner.as_ref().map(|inner| inner.fork()),
-            suppressed: self.suppressed.clone(),
+            permitted: self.permitted.clone(),
             budget: self.budget.clone(),
             vocabulary: self.vocabulary,
             position: self.position,
@@ -212,14 +281,12 @@ impl Constraint for Controlled {
     }
 
     fn stage(&self, tokens: &[TokenId]) -> Result<Box<dyn Constraint>, String> {
-        if let Some(suppressed) = &self.suppressed {
-            if tokens.iter().any(|token| suppressed.contains(token)) {
+        let mut budget = self.budget.clone();
+        for token in tokens {
+            if self.permitted.excludes(budget.as_ref(), *token) {
                 return Err("suppressed token was selected".into());
             }
-        }
-        let mut budget = self.budget.clone();
-        if let Some(budget) = budget.as_mut() {
-            for token in tokens {
+            if let Some(budget) = budget.as_mut() {
                 budget.accept(*token)?;
             }
         }
@@ -230,7 +297,7 @@ impl Constraint for Controlled {
             .transpose()?;
         Ok(Box::new(Self {
             inner,
-            suppressed: self.suppressed.clone(),
+            permitted: self.permitted.clone(),
             budget,
             vocabulary: self.vocabulary,
             position: self.position + tokens.len(),
@@ -267,14 +334,18 @@ impl Constraint for Controlled {
             return Ok(Vec::new());
         };
         let mut forced = inner.forced(limit)?;
-        if let Some(suppressed) = &self.suppressed {
-            if let Some(end) = forced.iter().position(|token| suppressed.contains(token)) {
-                forced.truncate(end);
-            }
-        }
-        if let Some(budget) = &self.budget {
-            forced.truncate(budget.admits(&forced));
-        }
+        // Only what the controls admit unchanged stays forced.
+        let mut budget = self.budget.clone();
+        let admitted = forced
+            .iter()
+            .take_while(|token| {
+                !self.permitted.excludes(budget.as_ref(), **token)
+                    && budget.as_mut().is_none_or(|budget| {
+                        budget.forced_token().is_none() && budget.accept(**token).is_ok()
+                    })
+            })
+            .count();
+        forced.truncate(admitted);
         Ok(forced)
     }
 
@@ -290,24 +361,17 @@ impl Constraint for Controlled {
             }
             return Ok(single(self.vocabulary, token));
         }
-        let mut mask = match &self.inner {
-            Some(inner) => inner.mask()?.to_vec(),
-            None => {
-                let mut mask = vec![u32::MAX; self.vocabulary.div_ceil(32)];
-                if self.vocabulary % 32 != 0 {
-                    *mask.last_mut().unwrap() = (1u32 << (self.vocabulary % 32)) - 1;
-                }
-                mask
-            }
-        };
-        if let Some(suppressed) = &self.suppressed {
-            for token in suppressed.iter() {
-                if let Some(word) = mask.get_mut(token.0 as usize / 32) {
-                    *word &= !(1 << (token.0 % 32));
-                }
-            }
+        match (&self.inner, self.permitted.at(self.budget.as_ref())) {
+            (None, Some(permitted)) => Ok(Arc::clone(permitted)),
+            (None, None) => Ok(every(self.vocabulary).into()),
+            (Some(inner), None) => inner.mask(),
+            (Some(inner), Some(permitted)) => Ok(inner
+                .mask()?
+                .iter()
+                .zip(permitted.iter())
+                .map(|(inner, permitted)| inner & permitted)
+                .collect()),
         }
-        Ok(mask.into())
     }
 }
 
@@ -323,9 +387,11 @@ mod tests {
 
     fn budget(tokens: u32, open: bool) -> ReasoningBudget {
         ReasoningBudget {
-            tokens,
+            tokens: Some(tokens),
+            answer_excludes: BTreeSet::new(),
             start: vec![TokenId(10)],
             end: vec![TokenId(11), TokenId(12)],
+            other_ends: Vec::new(),
             open,
         }
     }
@@ -434,9 +500,11 @@ mod tests {
         // Start tag [10, 11] overlaps end tag [11, 12]: emitting 12 right after
         // the start tag must count as a reasoning token, not close reasoning.
         let overlapping = ReasoningBudget {
-            tokens: 2,
+            tokens: Some(2),
+            answer_excludes: BTreeSet::new(),
             start: vec![TokenId(10), TokenId(11)],
             end: vec![TokenId(11), TokenId(12)],
+            other_ends: Vec::new(),
             open: false,
         };
         let mut state = controlled(EndOfGeneration::Stop, Some(overlapping));
@@ -445,6 +513,58 @@ mod tests {
         // One more reasoning token spends the budget and forces [11, 12].
         state = state.stage(&[TokenId(4)]).unwrap();
         assert_eq!(allowed(&state.mask().unwrap()), vec![11]);
+        assert_eq!(state.forced(4).unwrap(), vec![TokenId(11), TokenId(12)]);
+    }
+
+    #[test]
+    fn tokens_only_the_answer_excludes_stay_free_while_reasoning() {
+        let answer_only = |tokens, open| ReasoningBudget {
+            answer_excludes: BTreeSet::from([TokenId(3)]),
+            tokens,
+            ..budget(1, open)
+        };
+        let everything = 14;
+        let mut state = controlled(EndOfGeneration::Stop, Some(answer_only(None, true)));
+        for _ in 0..50 {
+            state = state.stage(&[TokenId(3), TokenId(4)]).unwrap();
+            assert_eq!(allowed(&state.mask().unwrap()).len(), everything);
+        }
+        // One run may cross from reasoning into the answer.
+        assert!(state.stage(&[TokenId(3), TokenId(11), TokenId(12), TokenId(3)]).is_err());
+        state = state.stage(&[TokenId(3), TokenId(11), TokenId(12)]).unwrap();
+        assert_eq!(allowed(&state.mask().unwrap()).len(), everything - 1);
+        assert!(state.stage(&[TokenId(3)]).is_err());
+
+        // An answer without reasoning is restricted from its first token.
+        let state = controlled(EndOfGeneration::Stop, Some(answer_only(None, false)));
+        assert_eq!(allowed(&state.mask().unwrap()).len(), everything - 1);
+        let state = state.stage(&[TokenId(10), TokenId(3)]).unwrap();
+        assert_eq!(allowed(&state.mask().unwrap()).len(), everything);
+
+        // A cap still closes reasoning.
+        let state = controlled(EndOfGeneration::Stop, Some(answer_only(Some(1), true)));
+        let state = state.stage(&[TokenId(3)]).unwrap();
+        assert_eq!(allowed(&state.mask().unwrap()), vec![11]);
+    }
+
+    #[test]
+    fn whatever_else_ends_reasoning_starts_the_answer_and_is_never_forced() {
+        let ending = |tokens| ReasoningBudget {
+            answer_excludes: BTreeSet::from([TokenId(3)]),
+            other_ends: vec![vec![TokenId(7), TokenId(8), TokenId(9)]],
+            ..budget(tokens, true)
+        };
+        let state = controlled(EndOfGeneration::Stop, Some(ending(4)));
+        let state = state
+            .stage(&[TokenId(3), TokenId(7), TokenId(8), TokenId(9)])
+            .unwrap();
+        assert!(state.stage(&[TokenId(3)]).is_err());
+        // The spent cap no longer closes what is already closed.
+        let state = state.stage(&[TokenId(1), TokenId(2)]).unwrap();
+        assert_eq!(allowed(&state.mask().unwrap()).len(), 13);
+
+        let state = controlled(EndOfGeneration::Stop, Some(ending(1)));
+        let state = state.stage(&[TokenId(3)]).unwrap();
         assert_eq!(state.forced(4).unwrap(), vec![TokenId(11), TokenId(12)]);
     }
 

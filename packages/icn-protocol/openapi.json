@@ -3585,6 +3585,14 @@
               "type": "string"
             }
           },
+          "suppress_scripts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptRequest"
+            },
+            "description": "Writing systems the model never writes in its answer and tool\ncalls. Its reasoning is not restricted, unless its template does\nnot mark where reasoning ends. The model's own vocabulary decides\nwhich tokens that excludes.",
+            "uniqueItems": true
+          },
           "n": {
             "type": "integer",
             "format": "int32",
@@ -11775,6 +11783,14 @@
           "system",
           "user",
           "assistant"
+        ]
+      },
+      "ScriptRequest": {
+        "type": "string",
+        "description": "A writing system the model can be kept from writing.",
+        "enum": [
+          "han",
+          "kana"
         ]
       },
       "ServableModelBundle": {

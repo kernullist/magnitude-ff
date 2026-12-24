@@ -1480,6 +1480,7 @@ pub fn adapt(request: ResponseCreateRequest) -> Result<AdaptedResponseRequest, A
                 end_of_generation: EndOfGeneration::Stop,
                 reasoning_budget: None,
                 suppressed_tokens: BTreeSet::new(),
+                suppressed_scripts: BTreeSet::new(),
                 prompt_cache: PromptCache::Allowed { partition },
             },
         },

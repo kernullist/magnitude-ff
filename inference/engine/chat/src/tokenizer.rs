@@ -457,6 +457,22 @@ impl ByteBpeTokenizer {
     pub fn suppressed_tokens(&self) -> &BTreeSet<TokenId> {
         &self.suppressed_tokens
     }
+    /// The text pieces that write a character of `script`, the bytes that spell
+    /// what the vocabulary has no piece for among them. Special tokens are
+    /// markers, not writing.
+    pub fn script_tokens(&self, script: crate::Script) -> impl Iterator<Item = TokenId> + '_ {
+        self.pieces
+            .iter()
+            .zip(&self.kinds)
+            .enumerate()
+            .filter(move |(_, (piece, kind))| {
+                matches!(
+                    kind,
+                    PieceKind::Normal | PieceKind::UserDefined | PieceKind::Byte
+                ) && script.writes(piece)
+            })
+            .map(|(token, _)| TokenId(token as u32))
+    }
     /// The token every model input sequence begins with, when the tokenizer
     /// inserts one.
     pub fn implicit_bos(&self) -> Option<TokenId> {
@@ -733,6 +749,14 @@ mod tests {
             suppressed_tokens: BTreeSet::new(),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn a_script_cannot_be_spelled_with_fallback_bytes() {
+        let han: Vec<_> = byte_fallback_tokenizer()
+            .script_tokens(crate::Script::Han)
+            .collect();
+        assert_eq!(han, (0xE4..=0xE9).map(TokenId).collect::<Vec<_>>());
     }
 
     #[test]

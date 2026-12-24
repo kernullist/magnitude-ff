@@ -1725,6 +1725,21 @@ fn logit_bias_minus_hundred_suppresses_the_token() {
 }
 
 #[test]
+fn suppressed_scripts_are_named_and_absent_by_default() {
+    use magnitude_chat::Script;
+    let suppressed = |patch: Value| {
+        let mut request = minimal_request();
+        request["suppress_scripts"] = patch;
+        chat_request(request).map(|request| request.controls.suppressed_scripts)
+    };
+    assert!(chat_request(minimal_request()).unwrap().controls.suppressed_scripts.is_empty());
+    assert_eq!(
+        suppressed(json!(["kana", "han", "han"])).unwrap(),
+        BTreeSet::from([Script::Han, Script::Kana])
+    );
+}
+
+#[test]
 fn logit_bias_rejects_what_it_cannot_enforce() {
     let error = |bias: Value| {
         let mut request = minimal_request();

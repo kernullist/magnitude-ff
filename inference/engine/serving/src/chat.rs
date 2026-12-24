@@ -20,7 +20,7 @@ use magnitude_chat::request::{
 };
 use magnitude_chat::schema::JsonSchema;
 use magnitude_chat::{
-    ChatInput, EndOfGeneration, GenerationRequest, ReasoningIntent, TokenId, ToolChoice,
+    ChatInput, EndOfGeneration, GenerationRequest, ReasoningIntent, Script, TokenId, ToolChoice,
     reasoning::normalize_effort,
 };
 use serde::{Deserialize, Deserializer, Serialize};
@@ -61,8 +61,8 @@ pub use schema::{
     ChunkFunctionDelta, ChunkToolCall, CompletionFunctionCall, CompletionToolCall, CountResponse,
     FunctionDefinitionRequest, FunctionNameRequest, FunctionToolChoiceRequest, FunctionType,
     GrammarTriggerResponse, ImageUrlRequest, JsonSchemaRequest, NamedFunctionCallRequest,
-    PromptTokensDetails, ReasoningEffortRequest, ResponseFormatRequest, StopRequest, StreamOptions,
-    Timings, ToolChoiceModeRequest, ToolChoiceRequest, Usage,
+    PromptTokensDetails, ReasoningEffortRequest, ResponseFormatRequest, ScriptRequest, StopRequest,
+    StreamOptions, Timings, ToolChoiceModeRequest, ToolChoiceRequest, Usage,
 };
 
 /// The Chat Completions wire types, in a module of their own for the lint
@@ -124,6 +124,16 @@ mod schema {
         PatternFull { value: String },
     }
 
+    /// A writing system the model can be kept from writing.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ScriptRequest {
+        /// Chinese characters, in every language that uses them.
+        Han,
+        /// Hiragana and katakana.
+        Kana,
+    }
+
     #[derive(Debug, Deserialize, ToSchema)]
     pub struct ChatCompletionRequest {
         #[schema(nullable = false)]
@@ -154,6 +164,12 @@ mod schema {
         /// value is supported.
         #[schema(nullable = false)]
         pub logit_bias: Option<BTreeMap<String, f32>>,
+        /// Writing systems the model never writes in its answer and tool
+        /// calls. Its reasoning is not restricted, unless its template does
+        /// not mark where reasoning ends. The model's own vocabulary decides
+        /// which tokens that excludes.
+        #[schema(nullable = false)]
+        pub suppress_scripts: Option<BTreeSet<ScriptRequest>>,
         /// Only one choice is generated.
         #[serde(default = "wire::one", deserialize_with = "wire::null_as_one")]
         #[schema(default = 1)]
@@ -591,6 +607,15 @@ mod schema {
     }
 }
 
+impl From<ScriptRequest> for Script {
+    fn from(script: ScriptRequest) -> Self {
+        match script {
+            ScriptRequest::Han => Self::Han,
+            ScriptRequest::Kana => Self::Kana,
+        }
+    }
+}
+
 impl ReasoningEffortRequest {
     /// The normalized public effort this spelling names.
     pub(crate) fn normalize(&self) -> Result<&'static str, ApiError> {
@@ -934,6 +959,7 @@ pub(crate) fn validate_apply_template_request(
         frequency_penalty: None,
         seed: None,
         logit_bias: None,
+        suppress_scripts: None,
         n: 1,
         tools: request.tools,
         tool_choice: request.tool_choice,
@@ -1013,6 +1039,7 @@ pub(crate) struct ValidatedChatRequest {
     max_tokens: Option<NonZeroU32>,
     sampling: SamplingControls,
     suppressed_tokens: BTreeSet<TokenId>,
+    suppressed_scripts: BTreeSet<Script>,
     prompt_cache: PromptCache,
     ignore_eos: bool,
     pub(crate) delivery: ChatDelivery,
@@ -1126,6 +1153,12 @@ pub(crate) fn validate_request(
         max_tokens,
         sampling,
         suppressed_tokens,
+        suppressed_scripts: request
+            .suppress_scripts
+            .unwrap_or_default()
+            .into_iter()
+            .map(Script::from)
+            .collect(),
         prompt_cache,
         ignore_eos: request.ignore_eos,
         delivery,
@@ -1189,6 +1222,7 @@ pub(crate) fn finalize_request(
             },
             reasoning_budget: budget,
             suppressed_tokens: validated.suppressed_tokens,
+            suppressed_scripts: validated.suppressed_scripts,
             prompt_cache: validated.prompt_cache,
         },
     })

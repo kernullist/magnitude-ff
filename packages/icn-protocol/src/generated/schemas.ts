@@ -472,6 +472,10 @@ export const ChatCompletionRequest = S.Struct({
     S.suspend((): S.Schema<StreamOptions, StreamOptionsEncoded> => StreamOptions),
     { exact: true, as: "Option" },
   ),
+  suppress_scripts: S.optionalWith(
+    S.Array(S.suspend((): S.Schema<ScriptRequest, ScriptRequestEncoded> => ScriptRequest)),
+    { exact: true, as: "Option" },
+  ),
   temperature: S.optionalWith(S.Number, { exact: true, as: "Option" }),
   thinking_budget_tokens: S.optionalWith(S.Number.pipe(S.int(), S.greaterThanOrEqualTo(0)), {
     exact: true,
@@ -3929,6 +3933,10 @@ export type ResponseUsageEncoded = S.Schema.Encoded<typeof ResponseUsage>
 export const Role = S.Union(S.Literal("system"), S.Literal("user"), S.Literal("assistant"))
 export type Role = S.Schema.Type<typeof Role>
 export type RoleEncoded = S.Schema.Encoded<typeof Role>
+
+export const ScriptRequest = S.Union(S.Literal("han"), S.Literal("kana"))
+export type ScriptRequest = S.Schema.Type<typeof ScriptRequest>
+export type ScriptRequestEncoded = S.Schema.Encoded<typeof ScriptRequest>
 
 export const ServableModelBundle = S.Union(
   S.extend(

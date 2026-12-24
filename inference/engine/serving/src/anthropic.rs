@@ -380,6 +380,7 @@ pub fn adapt(request: MessagesRequest) -> Result<AdaptedRequest, ApiError> {
                 end_of_generation: EndOfGeneration::Stop,
                 reasoning_budget: adapted.reasoning_budget,
                 suppressed_tokens: BTreeSet::new(),
+                suppressed_scripts: BTreeSet::new(),
                 prompt_cache: PromptCache::Allowed { partition },
             },
         },

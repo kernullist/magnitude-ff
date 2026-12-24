@@ -1236,9 +1236,11 @@ fn ignored_end_of_generation_masks_stop_tokens_from_every_selection() {
 fn spent_reasoning_budget_selects_only_the_end_tag() {
     let mut configured = options();
     configured.reasoning_budget = Some(ReasoningBudget {
-        tokens: 1,
+        tokens: Some(1),
+        answer_excludes: BTreeSet::new(),
         start: vec![TokenId(10)],
         end: vec![TokenId(11)],
+        other_ends: Vec::new(),
         open: true,
     });
     let mut generation = Generation::new(

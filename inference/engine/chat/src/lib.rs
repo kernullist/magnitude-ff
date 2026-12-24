@@ -11,6 +11,7 @@ mod preparation;
 pub mod reasoning;
 pub mod request;
 pub mod schema;
+mod script;
 mod stream;
 mod templates;
 mod tokenizer;
@@ -24,6 +25,7 @@ pub use magnitude_templates::{
     TerminalCause,
 };
 pub use preparation::{ConstraintPlan, ConstraintSource, PreparedChat, PreparedChatInput};
+pub use script::Script;
 pub use reasoning::{ReasoningIntent, ResolvedReasoning};
 pub use request::{ChatInput, GenerationControls, GenerationRequest};
 pub use stream::{ChatStream, StopText, TokenChatStream};

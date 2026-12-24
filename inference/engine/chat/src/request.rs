@@ -484,6 +484,9 @@ pub struct GenerationControls {
     pub reasoning_budget: Option<NonZeroU32>,
     /// Tokens the request never selects, in addition to the tokenizer's own.
     pub suppressed_tokens: BTreeSet<magnitude_generation::TokenId>,
+    /// Writing systems the request never writes in its answer and tool calls. Its
+    /// reasoning stays free: a model kept from thinking of what it was asked for never answers.
+    pub suppressed_scripts: BTreeSet<crate::Script>,
     pub prompt_cache: PromptCache,
 }
 

@@ -128,7 +128,7 @@ common_chat_params common_chat_params_init_deepseek_v3_2(const common_chat_templ
     data.format             = COMMON_CHAT_FORMAT_PEG_NATIVE;
     data.supports_thinking  = true;
     data.thinking_start_tag = THINK_START;
-    data.thinking_end_tags  = {THINK_END, FC_START};
+    data.thinking_end_tags  = {THINK_END};
     data.preserved_tokens   = {
         DSML,
         THINK_START,
@@ -158,6 +158,10 @@ common_chat_params common_chat_params_init_deepseek_v3_2(const common_chat_templ
     const bool thinking = extract_reasoning && inputs.enable_thinking.value_or(true);
     const bool opened   = thinking &&
         data.generation_prompt.compare(opener.size(), THINK_START.size(), THINK_START) == 0;
+    if (opened && has_tool_calls && !has_response_format) {
+        // Only here does the parser below let calls end reasoning.
+        data.thinking_end_tags.push_back(FC_START);
+    }
 
     std::string parser_key_prompt = opener;
     parser_key_prompt.push_back('\0');

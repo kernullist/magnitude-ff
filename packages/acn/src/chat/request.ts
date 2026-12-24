@@ -11,6 +11,7 @@ import type {
 } from "@magnitudedev/acn-protocol"
 import type { StoredChatAttachment } from "@magnitudedev/storage"
 import type { ToolDefinition } from "../computer/view"
+import { scriptsToSuppress } from "./scripts"
 
 // The engine request for a response (spec section 6), from the transcript before it and its
 // `response_started`.
@@ -175,6 +176,15 @@ export const buildRequest = (
             ...calls.map((call) => ({ role: "tool" as const, tool_call_id: call.callId, content: resultOf(call) })),
           ])
 
+  const suppressed = scriptsToSuppress(history, settings.systemPrompt, [
+    ...history.flatMap((message) => message._tag === "user" ? message.attachments : []).flatMap((attachment) => {
+      const payload = stored.get(attachmentIdOf(attachment))
+      const name = attachment._tag === "image" ? attachment.image.name : attachment.name
+      return [name, ...(payload === undefined ? [] : Option.toArray(payload.text))]
+    }),
+    ...results.values(),
+  ])
+
   const imageParts = (image: SavedImage): ReadonlyArray<Part> => {
     const anchor = `[Image: ${image.name}, ${image.width}x${image.height}]`
     if (!vision) return [{ type: "text", text: `${anchor}\n[This model cannot view images.]` }]
@@ -267,6 +277,7 @@ export const buildRequest = (
       ...field("presence_penalty", settings.presencePenalty),
       ...field("frequency_penalty", settings.frequencyPenalty),
       ...field("seed", settings.seed),
+      ...(suppressed.length > 0 ? { suppress_scripts: suppressed } : {}),
       ...(settings.stop.length > 0 ? { stop: settings.stop } : {}),
     }),
   )
