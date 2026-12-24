@@ -1,15 +1,16 @@
 import { Option } from "effect"
+import { t, formattingLocale } from "@magnitudedev/client-common"
 import type { MachineMeasurement, MachineMeasurementPhase } from "@magnitudedev/sdk"
 
-export const HARDWARE_BENCHMARK_TITLE = "Benchmarking your hardware"
+export const hardwareBenchmarkTitle = () => t("Benchmarking your hardware")
 
-const phaseSubtitle: Record<MachineMeasurementPhase, string> = {
-  Baseline: "Testing baseline compute",
-  MemoryAndStorage: "Testing memory and SSD speed",
-  TokenGeneration: "Testing token generation speed",
-  PromptProcessing: "Testing prompt processing speed",
-  LongContextAttention: "Testing long-context attention",
-}
+const phaseSubtitles = (): Record<MachineMeasurementPhase, string> => ({
+  Baseline: t("Testing baseline compute"),
+  MemoryAndStorage: t("Testing memory and SSD speed"),
+  TokenGeneration: t("Testing token generation speed"),
+  PromptProcessing: t("Testing prompt processing speed"),
+  LongContextAttention: t("Testing long-context attention"),
+})
 
 /** Shared status view for the hardware benchmark across onboarding and the Models empty state. */
 export interface HardwareBenchmarkView {
@@ -21,8 +22,8 @@ export interface HardwareBenchmarkView {
 }
 
 const retryLabel = (retryAt: number): string => {
-  const formatted = new Date(retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-  return `Could not benchmark hardware · retrying at ${formatted}`
+  const formatted = new Date(retryAt).toLocaleTimeString(formattingLocale(), { hour: "numeric", minute: "2-digit" })
+  return t("Could not benchmark hardware · retrying at {time}", { time: formatted })
 }
 
 /**
@@ -37,8 +38,8 @@ export const hardwareBenchmarkView = (
   if (complete) return null
   if (measurement === null) {
     return {
-      title: HARDWARE_BENCHMARK_TITLE,
-      subtitle: phaseSubtitle.Baseline,
+      title: hardwareBenchmarkTitle(),
+      subtitle: phaseSubtitles().Baseline,
       percent: 0,
       fraction: 0,
       failed: false,
@@ -47,8 +48,8 @@ export const hardwareBenchmarkView = (
   switch (measurement._tag) {
     case "Unmeasured":
       return {
-        title: HARDWARE_BENCHMARK_TITLE,
-        subtitle: hasGpu ? "Waiting for your GPU to be free" : "Waiting for your machine to be ready",
+        title: hardwareBenchmarkTitle(),
+        subtitle: hasGpu ? t("Waiting for your GPU to be free") : t("Waiting for your machine to be ready"),
         percent: null,
         fraction: null,
         failed: false,
@@ -57,8 +58,8 @@ export const hardwareBenchmarkView = (
       const progress = Option.getOrNull(measurement.progress)
       const fraction = progress ? Math.min(1, Math.max(0, progress.completed / progress.total)) : 0
       return {
-        title: HARDWARE_BENCHMARK_TITLE,
-        subtitle: progress ? phaseSubtitle[progress.phase] : phaseSubtitle.Baseline,
+        title: hardwareBenchmarkTitle(),
+        subtitle: progress ? phaseSubtitles()[progress.phase] : phaseSubtitles().Baseline,
         percent: Math.round(fraction * 100),
         fraction,
         failed: false,
@@ -66,15 +67,15 @@ export const hardwareBenchmarkView = (
     }
     case "Measured":
       return {
-        title: HARDWARE_BENCHMARK_TITLE,
-        subtitle: "Ranking models for your machine",
+        title: hardwareBenchmarkTitle(),
+        subtitle: t("Ranking models for your machine"),
         percent: 100,
         fraction: 1,
         failed: false,
       }
     case "Failed":
       return {
-        title: HARDWARE_BENCHMARK_TITLE,
+        title: hardwareBenchmarkTitle(),
         subtitle: retryLabel(measurement.retryAt),
         percent: null,
         fraction: null,

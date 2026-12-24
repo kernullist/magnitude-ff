@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useAtomSet } from "@effect-atom/atom-react"
 import { Option } from "effect"
-import { useAgentClient } from "@magnitudedev/client-common"
+import { t, useAgentClient } from "@magnitudedev/client-common"
 import type { SessionId } from "@magnitudedev/sdk"
 import { CHAT_TITLE_MAX_LENGTH, renameOf } from "./rename"
 
@@ -19,7 +19,7 @@ export function ChatTitle({ chat }: { chat: { readonly id: SessionId; readonly t
   }
   if (current !== null) return <input
     autoFocus
-    aria-label="Chat name"
+    aria-label={t("Chat name")}
     maxLength={CHAT_TITLE_MAX_LENGTH}
     value={current.title}
     onFocus={(event) => event.currentTarget.select()}
@@ -32,10 +32,10 @@ export function ChatTitle({ chat }: { chat: { readonly id: SessionId; readonly t
     className={`${TITLE_CLASS} -mx-1.5 min-w-16 max-w-full rounded-md [field-sizing:content] border border-blue-500 bg-transparent px-1.5 outline-none`}
   />
   return <h1
-    title={chat ? "Double-click to rename" : undefined}
+    title={chat ? t("Double-click to rename") : undefined}
     onDoubleClick={() => { if (chat) setEditing({ chatId: chat.id, from: chat.title, title: chat.title }) }}
     className={`${TITLE_CLASS} truncate border border-transparent ${chat ? "cursor-default select-none" : ""}`}
   >
-    {chat?.title ?? "Chat"}
+    {chat?.title ?? t("Chat")}
   </h1>
 }

@@ -1,9 +1,10 @@
 import { useId, useState } from "react"
 import { Option } from "effect"
 import type { LocalInferenceHardware } from "@magnitudedev/sdk"
-import { deriveHardwareRoles } from "@magnitudedev/client-common"
+import { deriveHardwareRoles, t } from "@magnitudedev/client-common"
 import { CaretDownIcon, CaretRightIcon, LaptopIcon, DesktopTowerIcon, ComputerTowerIcon, HardDrivesIcon, MonitorIcon, CpuIcon, GraphicsCardIcon, MemoryIcon } from "@phosphor-icons/react"
 import { hardwareDetails } from "./hardware-details"
+import { machineCategoryLabel } from "./hardware-photos"
 
 const GiB = 1024 ** 3
 const capacity = (bytes: number) => `${Number((bytes / GiB).toFixed(1))} GiB`
@@ -22,7 +23,7 @@ export function HardwareSummary({
   const id = useId()
   const details = hardwareDetails(value)
   const category = details.category.toLowerCase()
-  const Icon = /laptop|tablet|mobile/.test(category)
+  const Icon = /laptop|tablet|mobile|portable/.test(category)
     ? LaptopIcon
     : /server/.test(category)
     ? HardDrivesIcon
@@ -38,35 +39,35 @@ export function HardwareSummary({
     onSome: bytes => [{ name: accelerator.name, bytes, placesOnHost }],
   }))
   const gpuSummary = dedicated.length > 1
-    ? `${dedicated.length} GPUs · ${dedicated.every(device => device.bytes === dedicated[0]!.bytes)
-      ? `${capacity(dedicated[0]!.bytes)} VRAM each`
-      : `${dedicated.map(device => capacity(device.bytes)).join(" / ")} VRAM`}`
+    ? dedicated.every(device => device.bytes === dedicated[0]!.bytes)
+      ? t("{count} GPUs · {memory} VRAM each", { count: dedicated.length, memory: capacity(dedicated[0]!.bytes) })
+      : t("{count} GPUs · {memory} VRAM", { count: dedicated.length, memory: dedicated.map(device => capacity(device.bytes)).join(" / ") })
     : dedicated.length === 1
-    ? `${dedicated[0]!.name} · ${capacity(dedicated[0]!.bytes)} VRAM${dedicated[0]!.placesOnHost ? " + shared system RAM" : ""}`
-    : Option.getOrElse(value.processor, () => "Processor not identified")
+    ? `${dedicated[0]!.name} · ${dedicated[0]!.placesOnHost ? t("{memory} VRAM + shared system RAM", { memory: capacity(dedicated[0]!.bytes) }) : `${capacity(dedicated[0]!.bytes)} VRAM`}`
+    : Option.getOrElse(value.processor, () => t("Processor not identified"))
   const summary = dedicated.length
     ? gpuSummary
-    : Option.getOrElse(value.processor, () => "Processor not identified")
+    : Option.getOrElse(value.processor, () => t("Processor not identified"))
   const machine = Option.getOrElse(details.name, () =>
     value.identity.formFactor === "Desktop"
-      ? "Desktop"
+      ? t("Desktop")
       : value.identity.formFactor === "Server"
-      ? "Server"
-      : "This computer"
+      ? t("Server")
+      : t("This computer")
   )
   const groups = details.groups.map((group) => {
     const memoryBytes = "dedicatedMemoryBytes" in group ? Option.getOrUndefined(group.dedicatedMemoryBytes) : undefined
     return {
       ...group,
-      name: group.label === "Memory" ? capacity(value.totalSystemMemoryBytes) : group.name,
-      Icon: group.label === "Memory" ? MemoryIcon : group.label.startsWith("GPU") ? GraphicsCardIcon : CpuIcon,
+      name: group.part === "Memory" ? capacity(value.totalSystemMemoryBytes) : group.name,
+      Icon: group.part === "Memory" ? MemoryIcon : group.part === "Accelerator" ? GraphicsCardIcon : CpuIcon,
       details: group.details.map((detail, index) => index === 0 && memoryBytes !== undefined
-        ? `${capacity(memoryBytes)} VRAM${detail.includes("shared system RAM") ? " + shared system RAM" : ""}`
+        ? "sharesSystemRam" in group && group.sharesSystemRam ? t("{memory} VRAM + shared system RAM", { memory: capacity(memoryBytes) }) : `${capacity(memoryBytes)} VRAM`
         : detail.replace(/ \(spec\)/g, "")),
     }
   })
   return (
-    <section aria-label={`Your machine: ${machine}`} className="mb-5">
+    <section aria-label={t("Your machine: {machine}", { machine })} className="mb-5">
       <button
         type="button"
         aria-expanded={open}
@@ -75,11 +76,11 @@ export function HardwareSummary({
         className="flex w-full items-center gap-3 rounded py-1 text-left text-xs text-slate-500 outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-slate-400/30 dark:text-slate-400 dark:hover:text-slate-200"
       >
         <Icon
-          aria-label={`${details.category} icon`}
+          aria-label={t("{category} icon", { category: machineCategoryLabel(details.category) })}
           className="size-4 shrink-0"
         />
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span>Your machine:</span>
+          <span>{t("Your machine:")}</span>
           <span className="font-medium text-slate-700 dark:text-slate-300">
             {machine}
           </span>
@@ -87,13 +88,12 @@ export function HardwareSummary({
           <span>{summary}</span>
           <span aria-hidden="true">·</span>
           <span>
-            {capacity(value.totalSystemMemoryBytes)}{" "}
-            {unified ? "unified memory" : "RAM"}
+            {unified ? t("{memory} unified memory", { memory: capacity(value.totalSystemMemoryBytes) }) : `${capacity(value.totalSystemMemoryBytes)} RAM`}
           </span>
           {details.cpuInference && (
             <>
               <span aria-hidden="true">·</span>
-              <span>CPU inference</span>
+              <span>{t("CPU inference")}</span>
             </>
           )}
         </span>

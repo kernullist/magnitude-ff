@@ -7,10 +7,11 @@ import {
   type LiveResponse,
   tokensPerSecond,
 } from "@magnitudedev/sdk"
+import { formattingLocale, t } from "@magnitudedev/client-common"
 import { CircleNotchIcon } from "@phosphor-icons/react"
 
-const count = (n: number) => Math.floor(n).toLocaleString()
-const rate = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const count = (n: number) => Math.floor(n).toLocaleString(formattingLocale())
+const rate = (n: number) => n.toLocaleString(formattingLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const bytes = (n: number) => (n / 1024 ** 3).toFixed(1)
 const percent = (completed: number, total: number) =>
   total > 0 ? Math.min(100, Math.max(0, Math.floor(completed / total * 100))) : undefined
@@ -18,40 +19,40 @@ const elapsed = (ms: number) => {
   const seconds = Math.floor(Math.max(0, ms) / 1000)
   return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0")
 }
-const phases = {
-  starting: "Starting request",
-  model_queued: "Waiting for model",
-  preparing_model: "Preparing model",
-  compiling: "Compiling kernels",
-  queued: "Waiting for inference",
-  optimizing: "Optimizing model",
-  initializing: "Loading kernels",
-  loading: "Loading model",
-  finalizing: "Finalizing model",
-  preparing: "Preparing prompt",
-  prefill: "Processing prompt",
-  thinking: "Thinking",
-  looking: "Looking at your windows",
-}
+const phases = () => ({
+  starting: t("Starting request"),
+  model_queued: t("Waiting for model"),
+  preparing_model: t("Preparing model"),
+  compiling: t("Compiling kernels"),
+  queued: t("Waiting for inference"),
+  optimizing: t("Optimizing model"),
+  initializing: t("Loading kernels"),
+  loading: t("Loading model"),
+  finalizing: t("Finalizing model"),
+  preparing: t("Preparing prompt"),
+  prefill: t("Processing prompt"),
+  thinking: t("Thinking@@now"),
+  looking: t("Looking at your windows"),
+})
 const DEFAULT_OPTIMIZING_BUDGET_MS = 60_000
-const budgetLabel = (ms: number) =>
-  ms >= 60_000 ? `up to ${Math.max(1, Math.round(ms / 60_000))} min` : `up to ${Math.max(1, Math.round(ms / 1000))}s`
-const substatuses = {
-  starting: "Connecting to inference",
-  model_queued: "Awaiting model availability",
-  preparing_model: "Planning device execution",
-  compiling: "Building kernels for this device (one-time, usually under 1 min)",
-  queued: "Awaiting execution",
-  optimizing: "Optimizing kernels for this device",
-  initializing: "Preparing execution graph",
-  loading: "Importing weights",
-  finalizing: "Preparing model for inference",
-  preparing: "Preparing conversation",
+const optimizingText = (budgetMs: number) => budgetMs >= 60_000
+  ? t("Optimizing kernels for this device (one-time, up to {minutes} min)", { minutes: Math.max(1, Math.round(budgetMs / 60_000)) })
+  : t("Optimizing kernels for this device (one-time, up to {seconds}s)", { seconds: Math.max(1, Math.round(budgetMs / 1000)) })
+const substatuses = () => ({
+  starting: t("Connecting to inference"),
+  model_queued: t("Awaiting model availability"),
+  preparing_model: t("Planning device execution"),
+  compiling: t("Building kernels for this device (one-time, usually under 1 min)"),
+  queued: t("Awaiting execution"),
+  initializing: t("Preparing execution graph"),
+  loading: t("Importing weights"),
+  finalizing: t("Preparing model for inference"),
+  preparing: t("Preparing conversation"),
   prefill: "",
   thinking: "",
-  looking: "Answer the question from the Magnitude desktop app if it asks",
-}
-type Activity = keyof typeof phases
+  looking: t("Answer the question from the Magnitude desktop app if it asks"),
+})
+type Activity = keyof ReturnType<typeof phases>
 const stages = {
   queued: "model_queued",
   preparing: "preparing_model",
@@ -131,29 +132,29 @@ export function ChatActivityStatus({
     progress = percent(load.compiled_programs, load.total_programs)
     if (progress !== undefined) progressText = count(load.compiled_programs) + " / " + count(load.total_programs)
   } else if (activity === "optimizing" && load?.kind === "tuning") {
-    measures.push(count(load.measured_configurations) + " tested")
+    measures.push(t("{count} tested", { count: count(load.measured_configurations) }))
   } else if (activity === "loading" && load?.kind === "weights") {
     progress = percent(load.completed_bytes, load.total_bytes)
     if (progress !== undefined) progressText = bytes(load.completed_bytes) + " / " + bytes(load.total_bytes) + " GB"
   } else if (activity === "prefill" && reported?._tag === "prefill") {
     progress = percent(reported.completedTokens, reported.totalTokens)
-    if (progress !== undefined) progressText = count(reported.completedTokens) + " / " + count(reported.totalTokens) + " tokens"
-    measures.push(count(reported.cachedTokens) + " cached")
+    if (progress !== undefined) progressText = t("{completed} / {total} tokens", { completed: count(reported.completedTokens), total: count(reported.totalTokens) })
+    measures.push(t("{count} cached", { count: count(reported.cachedTokens) }))
   } else if (activity === "thinking") {
     const usage = Option.flatMap(live, (r) => r.usage)
-    if (Option.isSome(usage)) measures.push(count(usage.value.completionTokens) + (usage.value.completionTokens === 1 ? " token" : " tokens"))
+    if (Option.isSome(usage)) measures.push(usage.value.completionTokens === 1 ? t("1 token") : t("{count} tokens", { count: count(usage.value.completionTokens) }))
     const speed = Option.flatMap(live, tokensPerSecond)
     if (Option.isSome(speed)) measures.push(rate(speed.value) + " tok/s")
   }
-  const phase = phases[activity]
+  const phase = phases()[activity]
   const phaseElapsed = Math.max(0, now - (activityStartedAt ?? DateTime.toEpochMillis(response.started)))
   const optimizingBudgetMs = load?.kind === "tuning" && load.budget_ms > 0 ? load.budget_ms : DEFAULT_OPTIMIZING_BUDGET_MS
   const optimizingOverBudget = activity === "optimizing" && phaseElapsed >= optimizingBudgetMs
   const substatus = activity === "optimizing"
     ? optimizingOverBudget
-      ? "Finishing optimization (one-time)"
-      : `${substatuses.optimizing} (one-time, ${budgetLabel(optimizingBudgetMs)})`
-    : substatuses[activity]
+      ? t("Finishing optimization (one-time)")
+      : optimizingText(optimizingBudgetMs)
+    : substatuses()[activity]
   const timer = activity === "optimizing" && !optimizingOverBudget
     ? `${elapsed(phaseElapsed)} / ${elapsed(optimizingBudgetMs)}`
     : elapsed(phaseElapsed)
@@ -169,7 +170,7 @@ export function ChatActivityStatus({
         </span>}
         {measures.map(text => <span key={text} className="chat-status-measure">{text}</span>)}
       </div>
-      <time className="chat-status-elapsed" aria-label="Activity elapsed time">{timer}</time>
+      <time className="chat-status-elapsed" aria-label={t("Activity elapsed time")}>{timer}</time>
     </div>
   </div>
 }

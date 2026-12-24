@@ -1,12 +1,13 @@
 import { Atom, Registry, Result } from "@effect-atom/atom-react"
 import { Context, Effect, Layer, Option, Stream } from "effect"
 import { Mutation } from "@magnitudedev/effect-query"
-import { localModelResidency, ModelLoadStageSchema, type LocalModelsState, type ModelId, type ModelResidency } from "@magnitudedev/sdk"
-import type { AppearancePreference } from "@magnitudedev/sdk/desktop-host"
+import { localModelResidency, type LocalModelsState, type ModelId, type ModelResidency } from "@magnitudedev/sdk"
+import type { AppearancePreference, LanguagePreference } from "@magnitudedev/sdk/desktop-host"
 import { LocalModels } from "../local-models/service"
 import { ClientEffectQuery } from "../state/client-effect-query"
 import { formatLocalModelDisplayName } from "../utils/model-presentation"
-import { formatModelLoadPercentage, formatModelLoadStage, formatModelMemory, isMeasuredModelLoadStage } from "../utils/model-load"
+import { formatModelLoadPercentage, formatModelLoadStage, formatModelMemory, isMeasuredModelLoadStage, MODEL_LOAD_STAGES } from "../utils/model-load"
+import { getLanguage, inEveryLanguage, subscribeLanguage, t, type Language } from "../i18n"
 import { ApplicationHost, ApplicationHostFailed } from "./host"
 import { ApplicationRouter } from "./router"
 import { landingPage, readyToChat } from "./landing"
@@ -14,6 +15,15 @@ import type { AddModelRequest, ApplicationPage, HostNotice, QuitFailureDecision 
 import { ModelTrayPresentation, ModelTrayStatus } from "./contracts"
 
 export { AddModelRequest, ApplicationPage, type MainPage, HostAction, HostNotice, QuitFailureDecision, ModelTrayPresentation, ModelTrayStatus } from "./contracts"
+
+/** Emits now and whenever the language changes, so what the tray shows follows it. */
+const languageShown = Stream.asyncPush<Language>((emit) => Effect.acquireRelease(
+  Effect.sync(() => {
+    emit.single(getLanguage())
+    return subscribeLanguage(() => { emit.single(getLanguage()) })
+  }),
+  (unsubscribe) => Effect.sync(unsubscribe),
+).pipe(Effect.asVoid))
 
 export const activeLocalModel = (models: LocalModelsState) => {
   for (const model of models.models) {
@@ -24,12 +34,8 @@ export const activeLocalModel = (models: LocalModelsState) => {
   }
   return Option.none()
 }
-/** Every phase word the tray's model row shows, so it can hold room for the widest. */
-export const MODEL_TRAY_PHASES: ReadonlyArray<string> = [
-  ...ModelLoadStageSchema.literals.map(formatModelLoadStage),
-  "Loaded",
-  "Stopping",
-]
+/** Every phase word the tray's model row shows, in every language, so it can hold room for the widest. */
+export const MODEL_TRAY_PHASES: ReadonlyArray<string> = [...Object.values(MODEL_LOAD_STAGES), "Loaded" as const, "Stopping" as const].flatMap(inEveryLanguage)
 const modelTrayStatus = (
   model: string,
   residency: Exclude<ModelResidency, { readonly _tag: "Unloaded" | "Stopped" | "Failed" }>,
@@ -43,8 +49,8 @@ const modelTrayStatus = (
         ? { _tag: "Progress", fraction: residency.fraction }
         : { _tag: "Working" },
     }
-    case "Ready": return { model, phase: "Loaded", detail: { _tag: "Memory", text: formatModelMemory(residency.allocation) } }
-    case "Stopping": return { model, phase: "Stopping", detail: { _tag: "Working" } }
+    case "Ready": return { model, phase: t("Loaded"), detail: { _tag: "Memory", text: formatModelMemory(residency.allocation) } }
+    case "Stopping": return { model, phase: t("Stopping"), detail: { _tag: "Working" } }
   }
 }
 const modelTrayLabel = (status: typeof ModelTrayStatus.Type): string => {
@@ -61,13 +67,13 @@ export const modelTrayPresentation = (models: LocalModelsState): typeof ModelTra
     return { label: modelTrayLabel(status), status: Option.some(status), canStop: true }
   }
   return {
-    label: models.models.length === 0 && !models.preparation.assessment.complete ? "Reading model status…" : "No model loaded",
+    label: models.models.length === 0 && !models.preparation.assessment.complete ? t("Reading model status…") : t("No model loaded"),
     status: Option.none(),
     canStop: false,
   }
 }
 
-const unavailable = new ApplicationHostFailed({ message: "This action isn't available here." })
+const unavailable = () => new ApplicationHostFailed({ message: t("This action isn't available here.") })
 
 const makeApplicationSession = Effect.gen(function* () {
   const registry = yield* Registry.AtomRegistry
@@ -178,19 +184,19 @@ const makeApplicationSession = Effect.gen(function* () {
       Effect.forkScoped,
     )
     yield* Registry.toStream(registry, models.state).pipe(
-      Stream.map(result => Result.isSuccess(result) ? modelTrayPresentation(result.value) : { label: "Model status unavailable", status: Option.none(), canStop: false }),
+      Stream.zipLatestWith(languageShown, (result) => Result.isSuccess(result) ? modelTrayPresentation(result.value) : { label: t("Model status unavailable"), status: Option.none(), canStop: false }),
       Stream.changesWith((a, b) => a.label === b.label && a.canStop === b.canStop),
       Stream.runForEach(value => shell.presentModel(value).pipe(Effect.catchAll(Effect.logError))), Effect.forkScoped,
     )
   }
   const resolveQuitFailure = Atom.fn((decision: QuitFailureDecision) => Option.match(host.shell, {
-    onNone: () => Effect.fail(unavailable),
+    onNone: () => Effect.fail(unavailable()),
     onSome: shell => shell.resolveQuitFailure(decision).pipe(Effect.ensuring(Effect.sync(() => registry.set(quitFailed, false)))),
   }))
-  const retryService = Atom.fn((_: void) => Option.match(host.shell, { onNone: () => Effect.fail(unavailable), onSome: shell => shell.retryService }))
+  const retryService = Atom.fn((_: void) => Option.match(host.shell, { onNone: () => Effect.fail(unavailable()), onSome: shell => shell.retryService }))
 
 
-  const application = Atom.keepAlive(Atom.make(Option.match(host.shell, { onNone: () => Stream.fail(unavailable), onSome: shell => shell.application })))
+  const application = Atom.keepAlive(Atom.make(Option.match(host.shell, { onNone: () => Stream.fail(unavailable()), onSome: shell => shell.application })))
 
   return {
     page: router.page,
@@ -212,6 +218,7 @@ const makeApplicationSession = Effect.gen(function* () {
     retryService,
     readAppearance: host.appearance.read,
     saveAppearance: (preference: AppearancePreference) => host.appearance.save(preference),
+    saveLanguage: (preference: LanguagePreference) => host.language.save(preference),
     clientWindow: host.window,
     openPathDialog: Option.map(host.shell, shell => shell.chooseOpenPath),
     application,

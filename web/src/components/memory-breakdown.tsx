@@ -6,12 +6,14 @@ import {
   memoryDomainBarLayout,
   participatingMemoryDomains,
   streamingResidencySummary,
-  type MemoryDomainBarLayout,
+  type MemoryDomainBarLayout, t,
+  serviceText,
 } from "@magnitudedev/client-common"
 import { SkeletonLine } from "./page-skeletons"
 import { Skeleton } from "./ui/skeleton"
 import { interconnectLabel } from "./models/parts"
 import type { GpuInterconnect } from "./models/view"
+import { rich } from "../lib/rich"
 
 /** Optional multi-GPU placement metadata shown quietly on the Status card when 2+ GPUs exist. */
 export interface ActivePlacementSummary {
@@ -35,12 +37,12 @@ function DomainMemoryBar({ layout, sharePercent }: { readonly layout: MemoryDoma
     <div className="settings-memory-header">
       <span className="settings-memory-domain-label">
         {domain.label}
-        {sharePercent !== undefined && <span className="ml-1.5 font-normal text-slate-400 dark:text-slate-500">· {sharePercent}% share</span>}
+        {sharePercent !== undefined && <span className="ml-1.5 font-normal text-slate-400 dark:text-slate-500">· {t("{percent}% share", { percent: sharePercent })}</span>}
       </span>
       <span className="settings-memory-total">
         {modelBytes !== null
-          ? <><strong data-memory-bytes={modelBytes}>{formatMemoryCapacity(modelBytes)}</strong><span>model · {formatMemoryCapacity(domain.totalBytes)} total</span></>
-          : <span>{formatMemoryCapacity(domain.totalBytes)} total</span>}
+          ? <><strong data-memory-bytes={modelBytes}>{formatMemoryCapacity(modelBytes)}</strong><span>{t("model · {total} total", { total: formatMemoryCapacity(domain.totalBytes) })}</span></>
+          : <span>{t("{total} total", { total: formatMemoryCapacity(domain.totalBytes) })}</span>}
       </span>
     </div>
     <div className={`settings-memory-bar${limitOverlay ? " has-limit" : ""}`} aria-hidden="true">
@@ -79,12 +81,12 @@ function DomainMemoryBar({ layout, sharePercent }: { readonly layout: MemoryDoma
             </span>)}
             {freeBytes !== null && <span className="settings-memory-item">
               <span aria-hidden="true" className="settings-memory-key free" />
-              <span>Free</span>
+              <span>{t("Free")}</span>
               <strong data-memory-category="Free" data-bytes={freeBytes}>{formatMemoryCapacity(freeBytes)}</strong>
             </span>}
             {limitOverlay && <span className="settings-memory-item">
               <span aria-hidden="true" className="settings-memory-key reserved" />
-              <span>Limit</span>
+              <span>{t("Limit")}</span>
               <strong data-memory-category="Limit" data-bytes={limitOverlay.limitBytes}>{formatMemoryCapacity(limitOverlay.limitBytes)}</strong>
             </span>}
             {rightSegment !== null && <span className="settings-memory-item">
@@ -101,15 +103,15 @@ function DomainMemoryBar({ layout, sharePercent }: { readonly layout: MemoryDoma
 
 function StreamingSummaryRow({ status, gpuCount = 1 }: { readonly status: ModelStreamingStatus; readonly gpuCount?: number }) {
   const summary = streamingResidencySummary(status)
-  const primary = gpuCount > 1 && summary.primary.endsWith(" GPU")
-    ? summary.primary.replace(/ GPU$/, ` across ${gpuCount} GPUs`)
+  const primary = gpuCount > 1 && Option.exists(status.host, host => status.tiers.filter(tier => tier.memoryDomainId !== host.memoryDomainId).length <= 1)
+    ? t("{share} across {count} GPUs", { share: summary.primary.replace(/\s*GPU\s*/, ""), count: gpuCount })
     : summary.primary
   const breakdown = gpuCount > 1
-    ? summary.breakdown.replace(/ GPU\b/, " GPUs")
+    ? summary.breakdown.replace(/ GPU\b/, ` ${t("GPUs")}`)
     : summary.breakdown
   return <div className="settings-memory-streaming" data-streaming-summary="">
     <span className="settings-memory-streaming-share">
-      <span>Experts in memory</span>
+      <span>{t("Experts in memory")}</span>
       <strong>{primary}</strong>
       <span className="settings-memory-streaming-range">{summary.range}</span>
       {summary.secondary !== null && <span className="settings-memory-streaming-secondary">· {summary.secondary}</span>}
@@ -123,25 +125,25 @@ function PlacementSummaryRow({ placement }: { readonly placement: ActivePlacemen
   const link = interconnectLabel(placement.interconnect)
   if (placement.activeGpuCount > 1) {
     const split = placement.splitPercents && placement.splitPercents.length > 1
-      ? placement.splitPercents.map(p => `${p}%`).join(" / ") + " split"
+      ? t("{shares} split", { shares: placement.splitPercents.map(p => `${p}%`).join(" / ") })
       : null
     const detail = [split, link].filter(Boolean).join(" · ")
     return <div className="settings-memory-placement" data-placement-summary="">
-      <span><strong>Across {placement.activeGpuCount} GPUs</strong>{detail ? ` · ${detail}` : ""}</span>
+      <span><strong>{t("Across {count} GPUs", { count: placement.activeGpuCount })}</strong>{detail ? ` · ${detail}` : ""}</span>
     </div>
   }
   return <div className="settings-memory-placement" data-placement-summary="">
-    <span>Running on <strong>GPU 1</strong> of {placement.totalGpuCount}</span>
-    {placement.singleGpuReason && <span className="settings-memory-placement-reason">{placement.singleGpuReason}</span>}
+    <span>{rich("Running on {gpu} of {total}", { gpu: <strong>{t("GPU {number}", { number: 1 })}</strong>, total: placement.totalGpuCount })}</span>
+    {placement.singleGpuReason && <span className="settings-memory-placement-reason">{serviceText(placement.singleGpuReason)}</span>}
   </div>
 }
 
 function ModelOnlyMemoryBar({ allocation }: { readonly allocation: Option.Option<ModelInstanceAllocation> }) {
   const domains = Option.match(allocation, { onNone: () => [], onSome: value => value.memoryDomains })
   const segments = [
-    { label: "Weights", bytes: domains.reduce((sum, domain) => sum + domain.modelBytes + domain.auxiliaryBytes, 0), color: "weights" },
-    { label: "Context", bytes: domains.reduce((sum, domain) => sum + domain.contextBytes, 0), color: "cache" },
-    { label: "Overhead", bytes: domains.reduce((sum, domain) => sum + domain.computeBytes, 0), color: "runtime" },
+    { label: t("Weights"), bytes: domains.reduce((sum, domain) => sum + domain.modelBytes + domain.auxiliaryBytes, 0), color: "weights" },
+    { label: t("Context"), bytes: domains.reduce((sum, domain) => sum + domain.contextBytes, 0), color: "cache" },
+    { label: t("Overhead"), bytes: domains.reduce((sum, domain) => sum + domain.computeBytes, 0), color: "runtime" },
   ]
   const total = segments.reduce((sum, segment) => sum + segment.bytes, 0)
   return <>
@@ -154,7 +156,7 @@ function ModelOnlyMemoryBar({ allocation }: { readonly allocation: Option.Option
     </div>
     <div className="settings-memory-legend">
       <span className="settings-memory-total">
-        <span>Model memory</span>
+        <span>{t("Model memory")}</span>
         <strong data-memory-bytes={total}>{formatMemoryCapacity(total)}</strong>
       </span>
       <div className="settings-memory-parts">
@@ -168,7 +170,7 @@ function ModelOnlyMemoryBar({ allocation }: { readonly allocation: Option.Option
   </>
 }
 
-export function MemoryFigures({ allocation, hardware, reading = false, pendingLabel = "Available once loaded", placement }: {
+export function MemoryFigures({ allocation, hardware, reading = false, pendingLabel = t("Available once loaded"), placement }: {
   readonly allocation: Option.Option<ModelInstanceAllocation> | null
   readonly hardware: Option.Option<LocalInferenceHardware>
   readonly reading?: boolean
@@ -182,7 +184,7 @@ export function MemoryFigures({ allocation, hardware, reading = false, pendingLa
       </div>
       <div className="settings-memory-legend">
         <span className="settings-memory-total">
-          <span>Model memory</span>
+          <span>{t("Model memory")}</span>
           {reading ? <SkeletonLine className="h-4 w-16" /> : <span className="settings-memory-pending">{pendingLabel}</span>}
         </span>
       </div>

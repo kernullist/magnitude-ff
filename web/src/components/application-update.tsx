@@ -1,6 +1,6 @@
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { ArrowCircleUpIcon, ArrowClockwiseIcon, CircleNotchIcon } from "@phosphor-icons/react"
-import { useAgentClient, type ApplicationPage } from "@magnitudedev/client-common"
+import { serviceText, t, useAgentClient, type ApplicationPage } from "@magnitudedev/client-common"
 import type { ApplicationUpdateDowngradeMode, ApplicationUpdateState, OwnerCapability } from "@magnitudedev/sdk"
 import { Option } from "effect"
 import { createContext, useContext, type ReactNode } from "react"
@@ -30,8 +30,8 @@ export const automaticUpdates = (observation: Result.Result<ApplicationUpdateSta
   const { transfer, preference } = observation.value
   if (transfer._tag === "Unavailable") {
     switch (transfer.kind) {
-      case "NotInThisBuild": return { _tag: "NotInThisBuild", reason: transfer.message }
-      case "SetupFailed": return { _tag: "SetupFailed", reason: transfer.message }
+      case "NotInThisBuild": return { _tag: "NotInThisBuild", reason: serviceText(transfer.message) }
+      case "SetupFailed": return { _tag: "SetupFailed", reason: serviceText(transfer.message) }
       case "Installing": return { _tag: "Reading" }
     }
   }
@@ -75,13 +75,12 @@ export const buildVersionChoices = (options: {
   if (Option.isSome(options.pinnedVersion)) unique.add(options.pinnedVersion.value)
   const sorted = [...unique].sort((a, b) => compareSemver(b, a))
   return [
-    { value: "latest", label: "Latest" },
-    ...sorted.map(version => {
-      const tags: string[] = []
-      if (version === options.currentVersion) tags.push("current")
-      else if (Option.contains(options.previousVersion, version)) tags.push("previous")
-      return { value: version, label: tags.length > 0 ? `${version} (${tags.join(", ")})` : version }
-    }),
+    { value: "latest", label: t("Latest") },
+    ...sorted.map(version => ({
+      value: version,
+      label: version === options.currentVersion ? t("{version} (current)", { version })
+        : Option.contains(options.previousVersion, version) ? t("{version} (previous)", { version }) : version,
+    })),
   ]
 }
 
@@ -100,16 +99,16 @@ export const versionSwitchInstruction = (
   const mode = Option.getOrElse(downgradeMode ?? Option.none(), () => "InPlace" as const)
   if (mode === "Docker") {
     return Option.some({
-      hint: "Magnitude in a container is switched by pulling its image tag and recreating the container.",
+      hint: t("Magnitude in a container is switched by pulling its image tag and recreating the container."),
       command: `docker pull magnitudedev/magnitude:${targetVersion}`,
-      label: "Copy pull command",
+      label: t("Copy pull command"),
     })
   }
   if (mode === "LinuxTerminal" && runningVersion !== undefined && compareSemver(targetVersion, runningVersion) < 0) {
     return Option.some({
-      hint: "Downgrading the Linux desktop package requires sudo in a terminal. Stop Magnitude first, then run:",
+      hint: t("Downgrading the Linux desktop package requires sudo in a terminal. Stop Magnitude first, then run:"),
       command: `magnitude update install ${targetVersion}`,
-      label: "Copy install command",
+      label: t("Copy install command"),
     })
   }
   return Option.none()
@@ -218,7 +217,7 @@ function PillText({ title, detail, attention = false }: { title: string; detail:
       <span className="truncate text-sm font-medium leading-5">{title}</span>
       <span className="truncate text-xs leading-4 text-slate-500 dark:text-slate-400">{detail}</span>
     </span>
-    {attention && <span aria-label="Needs attention" className="size-2 shrink-0 rounded-full bg-orange-400" />}
+    {attention && <span aria-label={t("Needs attention")} className="size-2 shrink-0 rounded-full bg-orange-400" />}
   </>
 }
 
@@ -229,33 +228,33 @@ export function UpdatePill({ update, busy, onDownload, onRestart, onOpenSettings
   switch (update._tag) {
     case "None": return null
     case "Available": return <button type="button" data-update-pill="Available" disabled={busy} className={pillAction}
-      title={update.previouslyFailed ? `Version ${update.version} didn’t install last time. Open Settings for details.` : `Download version ${update.version}`}
+      title={update.previouslyFailed ? t("Version {version} didn’t install last time. Open Settings for details.", { version: update.version }) : t("Download version {version}", { version: update.version })}
       onClick={update.previouslyFailed ? onOpenSettings : onDownload}>
       <ArrowCircleUpIcon weight="fill" aria-hidden="true" className={iconClass} />
-      <PillText title="Update available" detail={update.previouslyFailed ? `${update.version} · See Settings` : `Click to download ${update.version}`} attention={update.previouslyFailed} />
+      <PillText title={t("Update available")} detail={update.previouslyFailed ? t("{version} · See Settings", { version: update.version }) : t("Click to download {version}", { version: update.version })} attention={update.previouslyFailed} />
     </button>
-    case "ImageAvailable": return <button type="button" data-update-pill="ImageAvailable" className={pillAction} title={`Version ${update.version} is available as a new image`} onClick={onOpenSettings}>
+    case "ImageAvailable": return <button type="button" data-update-pill="ImageAvailable" className={pillAction} title={t("Version {version} is available as a new image", { version: update.version })} onClick={onOpenSettings}>
       <ArrowCircleUpIcon weight="fill" aria-hidden="true" className={iconClass} />
-      <PillText title="Update available" detail={`${update.version} · See Settings`} />
+      <PillText title={t("Update available")} detail={t("{version} · See Settings", { version: update.version })} />
     </button>
     case "Downloading":
     case "Preparing": {
       const percent = update._tag === "Downloading" ? Option.map(update.fraction, fraction => Math.round(fraction * 100)) : Option.none<number>()
       const detail = `${update.version}${Option.match(percent, { onNone: () => "", onSome: value => ` · ${value}%` })}`
-      return <div role="status" data-update-pill={update._tag} title={`${update._tag === "Preparing" ? "Preparing" : "Downloading"} version ${update.version}`}
+      return <div role="status" data-update-pill={update._tag} title={update._tag === "Preparing" ? t("Preparing version {version}", { version: update.version }) : t("Downloading version {version}", { version: update.version })}
         className={`${pillBase} border-blue-200 text-blue-700 dark:border-blue-400/20 dark:text-blue-400`}>
         <CircleNotchIcon aria-hidden="true" className={`${iconClass} motion-safe:animate-spin`} />
-        <PillText title={update._tag === "Preparing" ? "Preparing update" : "Downloading"} detail={detail} />
+        <PillText title={update._tag === "Preparing" ? t("Preparing update") : t("Downloading")} detail={detail} />
         {Option.isSome(percent) && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-100 dark:bg-slate-700">
           <span className="block h-full bg-blue-500 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${percent.value}%` }} />
         </span>}
       </div>
     }
     case "Ready": return <button type="button" data-update-pill="Ready" disabled={busy} className={pillAction}
-      title={update.retry ? `Version ${update.version} didn’t finish installing. Click to restart and try again.` : `Restart Magnitude to install version ${update.version}. Restarting stops the running model and service.`}
+      title={update.retry ? t("Version {version} didn’t finish installing. Click to restart and try again.", { version: update.version }) : t("Restart Magnitude to install version {version}. Restarting stops the running model and service.", { version: update.version })}
       onClick={onRestart}>
       <ArrowClockwiseIcon weight="bold" aria-hidden="true" className={iconClass} />
-      <PillText title="Click to restart" detail={update.retry ? `${update.version} didn’t install` : `Update ${update.version} ready`} attention={update.retry} />
+      <PillText title={t("Click to restart")} detail={update.retry ? t("{version} didn’t install", { version: update.version }) : t("Update {version} ready", { version: update.version })} attention={update.retry} />
     </button>
   }
 }

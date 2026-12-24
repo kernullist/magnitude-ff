@@ -27,6 +27,7 @@ import {
   type ServingModelId,
   type SessionId,
 } from "@magnitudedev/sdk"
+import { t } from "../i18n"
 import type { AgentClient } from "../state/agent-client"
 
 /** What the next request asks for: a model, its reasoning level and the sampling settings. */
@@ -75,22 +76,22 @@ export const uploadProblem = (
   file: { readonly name: string; readonly size: number; readonly kind: UploadKind },
 ): Option.Option<string> => {
   if (file.kind === "unsupported") {
-    return Option.some(`${file.name} is not a supported file type. Attach PNG, JPEG, or WebP images, PDFs, or plain text/code files.`)
+    return Option.some(t("{name} is not a supported file type. Attach PNG, JPEG, or WebP images, PDFs, or plain text/code files.", { name: file.name }))
   }
   if (current.length >= MAX_MESSAGE_UPLOAD_COUNT) {
-    return Option.some(`A message can carry up to ${MAX_MESSAGE_UPLOAD_COUNT} files, so ${file.name} was not attached.`)
+    return Option.some(t("A message can carry up to {count} files, so {name} was not attached.", { count: MAX_MESSAGE_UPLOAD_COUNT, name: file.name }))
   }
   if (file.kind === "image" && file.size > MAX_IMAGE_FILE_UPLOAD_BYTES) {
-    return Option.some(`${file.name} is larger than ${megabytes(MAX_IMAGE_FILE_UPLOAD_BYTES)}, the most an image can be, so it was not attached.`)
+    return Option.some(t("{name} is larger than {limit}, the most an image can be, so it was not attached.", { name: file.name, limit: megabytes(MAX_IMAGE_FILE_UPLOAD_BYTES) }))
   }
   if (file.kind === "text" && file.size > MAX_TEXT_FILE_UPLOAD_BYTES) {
-    return Option.some(`${file.name} is larger than ${kilobytes(MAX_TEXT_FILE_UPLOAD_BYTES)}, the most a text file can be, so it was not attached.`)
+    return Option.some(t("{name} is larger than {limit}, the most a text file can be, so it was not attached.", { name: file.name, limit: kilobytes(MAX_TEXT_FILE_UPLOAD_BYTES) }))
   }
   if (file.kind === "pdf" && file.size > MAX_FILE_UPLOAD_BYTES) {
-    return Option.some(`${file.name} is larger than ${megabytes(MAX_FILE_UPLOAD_BYTES)}, the most a PDF can be, so it was not attached.`)
+    return Option.some(t("{name} is larger than {limit}, the most a PDF can be, so it was not attached.", { name: file.name, limit: megabytes(MAX_FILE_UPLOAD_BYTES) }))
   }
   if (current.reduce((sum, pending) => sum + uploadBytes(pending), 0) + file.size > MAX_MESSAGE_UPLOAD_BYTES) {
-    return Option.some(`Attachments to one message can total up to ${megabytes(MAX_MESSAGE_UPLOAD_BYTES)}, so ${file.name} was not attached.`)
+    return Option.some(t("Attachments to one message can total up to {limit}, so {name} was not attached.", { limit: megabytes(MAX_MESSAGE_UPLOAD_BYTES), name: file.name }))
   }
   return Option.none()
 }

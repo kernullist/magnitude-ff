@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect"
 import type { MachineIdentityObservation } from "@magnitudedev/sdk/desktop-host"
 import inventory from "../../../assets/hardware/inventory.json"
+import { t } from "@magnitudedev/client-common"
 
 const PhotoFraming = Schema.Struct({
   sourceWidth: Schema.Positive, sourceHeight: Schema.Positive,
@@ -45,7 +46,17 @@ export const normalizeGpuName = (value: string) => normalizeHardwareName(value)
   .replace(/^(?:nvidia |amd |intel )/, "").replace(/^(?:geforce |radeon )/, "")
   .replace(/\s+\(radv [a-z0-9_]+\)$/, "")
   .replace(/ graphics$/, "")
-const portableCategories = new Set(["Laptop", "Gaming laptop", "Gaming tablet", "Mobile workstation", "All-in-one"])
+const isPortableCategory = Schema.is(Schema.Literal("Laptop", "Gaming laptop", "Gaming tablet", "Mobile workstation", "All-in-one"))
+
+/** A machine's category: its photo's, else what its form factor alone says. */
+export type MachineCategory = typeof DeviceCategory.Type | "Portable" | "MiniPc" | "Computer"
+export const machineCategoryLabel = (category: MachineCategory): string => {
+  switch (category) {
+    case "Portable": return t("Laptop / tablet")
+    case "MiniPc": return t("Mini PC")
+    default: return t(category)
+  }
+}
 
 /** Only pass accelerators backed by observed dedicated memory as component candidates. */
 export const hardwarePresentation = (identity: MachineIdentityObservation, dedicatedAccelerators: readonly string[], processor: Option.Option<string>) => {
@@ -59,10 +70,10 @@ export const hardwarePresentation = (identity: MachineIdentityObservation, dedic
     return accepted.includes(manufacturer) && Option.isSome(field) && match.models.some(model => normalizeHardwareName(model) === normalizeHardwareName(field.value))
   }) : undefined)
   const enclosure = Option.match(devicePhoto, {
-    onSome: entry => entry.category,
-    onNone: () => ({ Portable: "Laptop / tablet", Desktop: "Desktop", AllInOne: "All-in-one", MiniPc: "Mini PC", Server: "Server", Unknown: "Computer" })[identity.formFactor],
+    onSome: (entry): MachineCategory => entry.category,
+    onNone: (): MachineCategory => (({ Portable: "Portable", Desktop: "Desktop", AllInOne: "All-in-one", MiniPc: "MiniPc", Server: "Server", Unknown: "Computer" }) as const)[identity.formFactor],
   })
-  const portable = identity.formFactor === "Portable" || identity.formFactor === "AllInOne" || portableCategories.has(enclosure)
+  const portable = identity.formFactor === "Portable" || identity.formFactor === "AllInOne" || isPortableCategory(enclosure)
   const photo = Option.orElse(devicePhoto, () => portable ? Option.none() : Option.fromNullable(hardwarePhotoInventory.find(({ match }) =>
     match._tag === "Gpu" && dedicatedAccelerators.some(name => match.names.some(candidate => normalizeGpuName(candidate) === normalizeGpuName(name))))))
   const name = Option.orElse(Option.map(devicePhoto, value => value.subject), () => identified ? Option.some(`${identified.manufacturer} ${identified.model}`) : Option.none<string>())

@@ -163,15 +163,31 @@
   --color-red-700: var(--magnitude-red-700);
   --color-red-800: var(--magnitude-red-800);
 
-  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
-  --font-heading: "Martian Mono Variable", "Martian Mono", ui-monospace,
-    monospace;
+  --font-sans: "Inter Variable", Inter, var(--font-fallback), sans-serif;
+  --font-heading: "Martian Mono Variable", "Martian Mono", var(--font-heading-fallback);
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
 
   --animate-pulse-dot: pulse-dot 1.2s ease-in-out infinite;
   --animate-blink: blink 1s step-end infinite;
   --animate-shimmer: shimmer 1.5s infinite;
+}
+
+/* What the fonts above lack. A system's monospaced Hangul is hard to read, so Korean headings use its plain one. */
+:root {
+  --font-fallback: system-ui;
+  --font-heading-fallback: ui-monospace, monospace;
+}
+:root:lang(ko) {
+  --font-fallback: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", system-ui;
+  --font-heading-fallback: var(--font-fallback), sans-serif;
+  /* Lines end between words, not inside them, unless a word is longer than its line. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  /* Not in what people and models write, which may be in any language: this would hold Japanese and Chinese together too. */
+  :where(.chat-prose, .chat-message-text) { word-break: normal; }
+  /* Its spaces still come from the monospaced font, too wide between Hangul words. */
+  :where(h1, h2, h3, h4, h5, h6, .font-heading):not(.chat-prose *, .font-sans) { word-spacing: -0.3em; }
 }
 
 @layer base {

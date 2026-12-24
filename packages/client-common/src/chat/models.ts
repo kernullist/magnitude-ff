@@ -1,8 +1,29 @@
 import { Option } from "effect"
 import { type InferenceModel, type ReasoningEffort, ReasoningEffortSchema, type ResponseReasoningEffort } from "@magnitudedev/sdk"
+import { t } from "../i18n"
 
-const label = (effort: string) =>
-  effort === "none" || effort === "off" ? "Off" : effort.charAt(0).toUpperCase() + effort.slice(1)
+const label = (effort: string) => {
+  switch (effort) {
+    case "none":
+    case "off":
+      return t("Off@@effort")
+    case "minimal":
+      return t("Minimal@@effort")
+    case "low":
+      return t("Low@@effort")
+    case "medium":
+      return t("Medium@@effort")
+    case "high":
+      return t("High@@effort")
+    case "xhigh":
+      return t("Xhigh@@effort")
+    case "max":
+      return t("Max@@effort")
+    // A level only this model has, by the name it gives it.
+    default:
+      return effort.charAt(0).toUpperCase() + effort.slice(1)
+  }
+}
 
 /** The reasoning levels a model offers. Display labels never change the engine's declared wire values. */
 export const reasoningLevels = (

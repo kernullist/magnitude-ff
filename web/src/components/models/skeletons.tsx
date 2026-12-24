@@ -1,15 +1,16 @@
 import { Skeleton } from "../ui/skeleton"
+import { t } from "@magnitudedev/client-common"
 import { LoadingRegion, SkeletonLine } from "../page-skeletons"
 import { cn } from "@/lib/utils"
 import { cardClass, Section } from "./parts"
 
 /** The machine card before the hardware report, laid out as `MachineCard`: its photo, name and two figures. */
 export function MachineCardSkeleton() {
-  return <LoadingRegion label="Reading your hardware" className={cn(cardClass, "px-5 py-4")}>
+  return <LoadingRegion label={t("Reading your hardware")} className={cn(cardClass, "px-5 py-4")}>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-4">
       <Skeleton className="aspect-[4/3] w-16 shrink-0" />
       <div className="min-w-56 flex-1">
-        <h2 className="font-heading text-base font-semibold">Your machine</h2>
+        <h2 className="font-heading text-base font-semibold">{t("Your machine")}</h2>
         <SkeletonLine className="h-[21px] text-[14px]" width="14rem" />
       </div>
       <div className="grid shrink-0 grid-cols-2 items-start gap-8">
@@ -49,7 +50,7 @@ function OpenedModelSkeleton({ footer }: { footer: boolean }) {
  * first model, so their skeleton opens its first card too (`firstOpened`), with the download it will offer (`footer`).
  */
 export function OfferedModelsSkeleton({ count = 3, firstOpened = false, footer = false }: { count?: number; firstOpened?: boolean; footer?: boolean }) {
-  return <LoadingRegion label="Choosing models for your machine" className="space-y-2">
+  return <LoadingRegion label={t("Choosing models for your machine")} className="space-y-2">
     {Array.from({ length: count }, (_, index) => <div key={index} className={cn(cardClass, "overflow-hidden")}>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3">
         <Skeleton className="size-10" />
@@ -79,11 +80,11 @@ export function OfferedModelsSkeleton({ count = 3, firstOpened = false, footer =
  */
 export function ModelsSkeleton({ startingService = false }: { startingService?: boolean }) {
   return <div>
-    {startingService && <span role="status" className="sr-only">Starting Magnitude…</span>}
-    <LoadingRegion label="Loading your models">
+    {startingService && <span role="status" className="sr-only">{t("Starting Magnitude…")}</span>}
+    <LoadingRegion label={t("Loading your models")}>
       <SkeletonLine className="h-5 text-sm" width="22rem" />
     </LoadingRegion>
-    <Section title="Recommended for your machine" className="mt-6" aside={<Skeleton className="h-4 w-48" />}>
+    <Section title={t("Recommended for your machine")} className="mt-6" aside={<Skeleton className="h-4 w-48" />}>
       <OfferedModelsSkeleton firstOpened footer />
     </Section>
   </div>

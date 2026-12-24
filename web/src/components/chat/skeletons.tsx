@@ -1,3 +1,4 @@
+import { t } from "@magnitudedev/client-common"
 import { CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
 import { MagnitudeMark } from "../magnitude-mark"
 import { LoadingRegion, SkeletonLine } from "../page-skeletons"
@@ -8,7 +9,7 @@ const SIDEBAR_WIDTHS = ["78%", "62%", "85%", "54%", "70%"] as const
 /** Placeholder chat history rows in the sidebar while the service starts or chats load. */
 export function ChatListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <LoadingRegion label="Loading chats" className="chat-list" innerClassName="flex flex-col gap-px">
+    <LoadingRegion label={t("Loading chats")} className="chat-list" innerClassName="flex flex-col gap-px">
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="flex h-8 min-w-0 items-center px-2.5">
           <SkeletonLine className="h-4 w-full text-[13px]" width={SIDEBAR_WIDTHS[index % SIDEBAR_WIDTHS.length]} />
@@ -33,19 +34,19 @@ export function ModelPickerSkeleton() {
  * composer geometry with non-interactive placeholders so nothing is prematurely clickable.
  */
 export function ChatSkeleton({ startingService = false }: { startingService?: boolean }) {
-  const label = startingService ? "Starting Magnitude…" : "Loading chat…"
+  const label = startingService ? t("Starting Magnitude…") : t("Loading chat…")
   return (
-    <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={t("Chat")} className="flex min-h-0 flex-1 flex-col">
       <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
         <h1 className="min-w-0 truncate border border-transparent font-heading text-[17px] font-semibold leading-7 tracking-tight">
-          Chat
+          {t("Chat")}
         </h1>
         <span
           aria-hidden="true"
           className="inline-flex h-8 shrink-0 select-none items-center gap-1.5 px-2.5 text-[13px] font-medium text-slate-600 opacity-50 dark:text-slate-400"
         >
           <PlusIcon className="size-4 shrink-0" />
-          New chat
+          {t("New chat")}
         </span>
       </div>
       <LoadingRegion label={label} className="flex min-h-0 flex-1 flex-col" innerClassName="flex min-h-0 flex-1 flex-col">
@@ -63,7 +64,7 @@ export function ChatSkeleton({ startingService = false }: { startingService?: bo
         <div className="mx-auto w-full max-w-[760px] shrink-0 pb-4 pt-3">
           <div className="rounded-xl border border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-850">
             <div className="min-h-14 select-none px-1 py-1 text-sm leading-6 text-slate-500 dark:text-slate-600">
-              Message…
+              {t("Message…")}
             </div>
             <div className="mt-3 flex items-end justify-end gap-2">
               <ModelPickerSkeleton />
@@ -80,7 +81,7 @@ export function ChatSkeleton({ startingService = false }: { startingService?: bo
 export function ChatTranscriptSkeleton() {
   return (
     <LoadingRegion
-      label="Loading conversation…"
+      label={t("Loading conversation…")}
       className="mx-auto max-w-[760px] pb-8 pt-7 pr-1"
       innerClassName="space-y-8"
     >
@@ -101,7 +102,7 @@ export function ChatTranscriptSkeleton() {
 /** Placeholder for Settings → Chat while servable models and defaults are still loading. */
 export function ChatModelSettingsSkeleton() {
   return (
-    <LoadingRegion label="Loading chat settings" innerClassName="space-y-6">
+    <LoadingRegion label={t("Loading chat settings")} innerClassName="space-y-6">
       <div className="rounded-lg border border-slate-300 bg-white px-4 py-3.5 dark:border-slate-750 dark:bg-slate-850">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1">

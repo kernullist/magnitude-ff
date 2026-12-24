@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Option } from "effect"
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import type { ChatAssistantMessage, ComputerViewState } from "@magnitudedev/sdk"
-import { formatStorageSize, useAgentClient } from "@magnitudedev/client-common"
+import { formatStorageSize, serviceText, t, useAgentClient } from "@magnitudedev/client-common"
 import { CircleNotchIcon, MonitorIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useRemoteAccess } from "../../remote-access"
 import { ConfirmDialog } from "../confirm-dialog"
@@ -43,16 +43,16 @@ export function ComputerViewControl({ on, onChange, toolsSupported, state, insta
     return (
       <span role="status" className="flex items-center gap-1.5 px-2 text-xs tabular-nums text-slate-500 dark:text-slate-400">
         <CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-        Downloading window reader {percent}%
+        {t("Downloading window reader {percent}%", { percent })}
       </span>
     )
   }
   const ready = state._tag === "ready"
   const label = !toolsSupported
-    ? "This model can’t look at your windows"
+    ? t("This model can’t look at your windows")
     : on
-    ? "This message may look at your windows"
-    : "Let this message look at your windows"
+    ? t("This message may look at your windows")
+    : t("Let this message look at your windows")
   return (
     <>
       <ActionTooltip
@@ -60,7 +60,7 @@ export function ComputerViewControl({ on, onChange, toolsSupported, state, insta
         trigger={
           <button
             type="button"
-            aria-label="Look at my windows"
+            aria-label={t("Look at my windows")}
             aria-pressed={on}
             disabled={!toolsSupported && !on}
             onClick={() => on ? onChange(false) : ready ? onChange(true) : setAsking(true)}
@@ -77,21 +77,36 @@ export function ComputerViewControl({ on, onChange, toolsSupported, state, insta
         <ConfirmDialog
           open={asking}
           onOpenChange={setAsking}
-          title="Download the window reader?"
+          title={t("Download the window reader?")}
           description={
             <>
-              To look at your windows, Magnitude uses the {state.package.name} {state.package.version} by {state.package.publisher}.
-              It downloads {formatStorageSize(state.package.bytes)} from GitHub, checks the file, and runs it only on this computer while a
-              response looks at your windows. The program is not signed, so Windows may refuse to run it.{" "}
-              <a href="https://github.com/NVIDIA/NOCA" target="_blank" rel="noreferrer noopener" className="underline">About NOCA</a>
+              {t("To look at your windows, Magnitude uses the {name} {version} by {publisher}. It downloads {size} from GitHub, checks the file, and runs it only on this computer while a response looks at your windows. The program is not signed, so Windows may refuse to run it.", {
+                name: state.package.name,
+                version: state.package.version,
+                publisher: state.package.publisher,
+                size: formatStorageSize(state.package.bytes),
+              })}{" "}
+              <a href="https://github.com/NVIDIA/NOCA" target="_blank" rel="noreferrer noopener" className="underline">{t("About NOCA")}</a>
             </>
           }
-          confirmLabel="Download"
+          confirmLabel={t("Download")}
           onConfirm={install}
         />
       )}
     </>
   )
+}
+
+/** What a look found, which the service writes in English and the chat keeps; what isn't one of its known forms is shown as it is. */
+const summaryText = (summary: string): string => {
+  if (/^Listed 1 window$/.test(summary)) return t("Listed 1 window")
+  const listed = /^Listed (\d+) windows$/.exec(summary)
+  if (listed) return t("Listed {count} windows", { count: listed[1]! })
+  const one = /^Read 1 element of a (.+) window$/.exec(summary)
+  if (one) return t("Read 1 element of a {program} window", { program: one[1]! })
+  const read = /^Read (\d+) elements of a (.+) window$/.exec(summary)
+  if (read) return t("Read {count} elements of a {program} window", { count: read[1]!, program: read[2]! })
+  return summary
 }
 
 /** The looks a response took at the computer, in order, each with what came of it. */
@@ -100,7 +115,7 @@ export function ToolSteps({ response }: { response: ChatAssistantMessage }) {
   if (steps.length === 0) return null
   const ended = Option.isSome(response.end)
   return (
-    <ul aria-label="What this response looked at" className="mb-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+    <ul aria-label={t("What this response looked at")} className="mb-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
       {steps.map((step) => {
         const failed = Option.exists(step.outcome, (outcome) => outcome._tag === "failed")
         const running = Option.isNone(step.outcome) && !ended
@@ -113,8 +128,8 @@ export function ToolSteps({ response }: { response: ChatAssistantMessage }) {
               : <MonitorIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />}
             <span className="break-words">
               {Option.match(step.outcome, {
-                onNone: () => running ? "Looking at your windows" : "Stopped",
-                onSome: (outcome) => outcome._tag === "succeeded" ? outcome.summary : outcome.message,
+                onNone: () => running ? t("Looking at your windows") : t("Stopped"),
+                onSome: (outcome) => outcome._tag === "succeeded" ? summaryText(outcome.summary) : serviceText(outcome.message),
               })}
             </span>
           </li>

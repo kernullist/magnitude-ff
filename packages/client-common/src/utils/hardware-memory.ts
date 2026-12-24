@@ -1,3 +1,4 @@
+import { t } from "../i18n"
 import { Option } from "effect"
 import type {
   LocalInferenceAcceleratorId,
@@ -317,8 +318,8 @@ export const memoryDomainLabels = (
     orderedPhysicalMemoryDomains(hardware).map(({ domain, index }) => [domain.memoryDomainId, index] as const),
   )
   return new Map(hardware.memoryDomains.map((domain) => {
-    if (domain.kind === "System") return [domain.memoryDomainId, "System memory"]
-    if (domain.kind === "UnifiedMemory") return [domain.memoryDomainId, "Unified memory"]
+    if (domain.kind === "System") return [domain.memoryDomainId, t("System memory")]
+    if (domain.kind === "UnifiedMemory") return [domain.memoryDomainId, t("Unified memory")]
     const physicalOrdinal = ordinalByDomain.get(domain.memoryDomainId) ?? 1
     const accelerators = hardware.accelerators.filter((accelerator) =>
       acceleratorMemoryDomainIds(accelerator).has(domain.memoryDomainId))
@@ -422,7 +423,7 @@ export const deriveHardwareMemoryView = (
       systemAndAppsBytes: null,
       freeBytes: null,
       status: "missing_free",
-      notice: "Current memory usage is unavailable.",
+      notice: t("Current memory usage is unavailable."),
     }
     const ownedBytes = weightsBytes + overheadBytes + kvCacheBytes
     const excessBytes = ownedBytes - usedBytes
@@ -436,7 +437,7 @@ export const deriveHardwareMemoryView = (
       systemAndAppsBytes: null,
       freeBytes,
       status: "inconsistent",
-      notice: "Allocation and resident usage could not be reconciled.",
+      notice: t("Allocation and resident usage could not be reconciled."),
     }
     const adjusted = excessBytes > 0
     const displayedUsedBytes = adjusted ? ownedBytes : usedBytes
@@ -513,9 +514,9 @@ export const memoryDomainBarLayout = (domain: HardwareMemoryDomainView): MemoryD
     domain.weightsBytes === null || domain.kvCacheBytes === null || domain.overheadBytes === null
       ? []
       : [
-          { key: "weights", label: "Weights", bytes: domain.weightsBytes, widthPercent: capacityPercent(domain.weightsBytes, domain.totalBytes) },
-          { key: "cache", label: "Context", bytes: domain.kvCacheBytes, widthPercent: capacityPercent(domain.kvCacheBytes, domain.totalBytes) },
-          { key: "runtime", label: "Overhead", bytes: domain.overheadBytes, widthPercent: capacityPercent(domain.overheadBytes, domain.totalBytes) },
+          { key: "weights", label: t("Weights"), bytes: domain.weightsBytes, widthPercent: capacityPercent(domain.weightsBytes, domain.totalBytes) },
+          { key: "cache", label: t("Context"), bytes: domain.kvCacheBytes, widthPercent: capacityPercent(domain.kvCacheBytes, domain.totalBytes) },
+          { key: "runtime", label: t("Overhead"), bytes: domain.overheadBytes, widthPercent: capacityPercent(domain.overheadBytes, domain.totalBytes) },
         ]
   const modelBytes = leftSegments.length === 0
     ? null
@@ -524,7 +525,7 @@ export const memoryDomainBarLayout = (domain: HardwareMemoryDomainView): MemoryD
     ? null
     : {
         key: "other",
-        label: "Other apps",
+        label: t("Other apps"),
         bytes: domain.systemAndAppsBytes,
         widthPercent: capacityPercent(domain.systemAndAppsBytes, domain.totalBytes),
       }

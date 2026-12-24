@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Option } from "effect"
 import type { ApplicationPage, MainPage } from "@magnitudedev/client-common"
-import { selectedChat, useAgentClient } from "@magnitudedev/client-common"
+import { selectedChat, t, useAgentClient } from "@magnitudedev/client-common"
 import type { ChatSummary } from "@magnitudedev/sdk"
 import { CircleNotchIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react"
 import { ConfirmDialog } from "../confirm-dialog"
@@ -40,7 +40,7 @@ function Row({ chat, current, open }: { chat: ChatSummary; current: boolean; ope
       {editing !== null ? (
         <input
           autoFocus
-          aria-label="Chat name"
+          aria-label={t("Chat name")}
           maxLength={CHAT_TITLE_MAX_LENGTH}
           className="chat-list-rename"
           value={editing}
@@ -59,16 +59,16 @@ function Row({ chat, current, open }: { chat: ChatSummary; current: boolean; ope
       )}
       {editing === null && (
         <div className="relative" ref={menuRef}>
-          <button type="button" aria-label={`Options for ${chat.title}`} aria-expanded={menu} className="chat-list-more" onClick={() => setMenu(!menu)}>
+          <button type="button" aria-label={t("Options for {title}", { title: chat.title })} aria-expanded={menu} className="chat-list-more" onClick={() => setMenu(!menu)}>
             <DotsThreeIcon weight="bold" />
           </button>
           {menu && (
             <div role="menu" className="chat-list-menu">
               <button type="button" role="menuitem" onClick={() => { setMenu(false); setEditing(chat.title) }}>
-                <PencilSimpleIcon /> Rename
+                <PencilSimpleIcon /> {t("Rename")}
               </button>
               <button type="button" role="menuitem" className="chat-list-danger" onClick={() => { setMenu(false); setConfirming(true) }}>
-                <TrashIcon /> Delete
+                <TrashIcon /> {t("Delete")}
               </button>
             </div>
           )}
@@ -77,9 +77,9 @@ function Row({ chat, current, open }: { chat: ChatSummary; current: boolean; ope
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Delete this chat?"
-        description={`“${chat.title}” and its messages will be deleted.`}
-        confirmLabel="Delete"
+        title={t("Delete this chat?")}
+        description={t("“{title}” and its messages will be deleted.", { title: chat.title })}
+        confirmLabel={t("Delete")}
         destructive
         onConfirm={() => {
           remove({ chatId: chat.id })
@@ -93,7 +93,7 @@ function Row({ chat, current, open }: { chat: ChatSummary; current: boolean; ope
 
 /** A chat's response in progress, from its start to its end: a spinner, named for assistive technology. */
 function ChatInProgress() {
-  return <CircleNotchIcon role="img" aria-label="In progress" className="size-3 motion-safe:animate-spin" />
+  return <CircleNotchIcon role="img" aria-label={t("In progress")} className="size-3 motion-safe:animate-spin" />
 }
 
 /**
@@ -156,9 +156,9 @@ function ChatListPage({ offset, last, more, navigate, onNavigate }: {
     return () => observer.disconnect()
   }, [last, hasMore])
   if (Result.isInitial(listed)) return offset === 0 ? <ChatListSkeleton /> : <ChatListSkeleton rows={2} />
-  if (Result.isFailure(listed)) return offset === 0 ? <p className="chat-list-empty">Couldn’t load chats.</p> : null
+  if (Result.isFailure(listed)) return offset === 0 ? <p className="chat-list-empty">{t("Couldn’t load chats.")}</p> : null
   if (!Result.isSuccess(listed)) return null
-  if (offset === 0 && listed.value.chats.length === 0) return <p className="chat-list-empty">No chats yet.</p>
+  if (offset === 0 && listed.value.chats.length === 0) return <p className="chat-list-empty">{t("No chats yet.")}</p>
   return <>
     {listed.value.chats.map((chat) => (
       <Row

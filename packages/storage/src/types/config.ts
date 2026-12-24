@@ -166,6 +166,7 @@ export const MagnitudeConfigSchema = Schema.Struct({
   autoDownloadUpdates: SerializableOptional(Schema.Boolean),
   pinnedVersion: SerializableOptional(SemverVersionSchema),
   appearance: SerializableOptional(Schema.Literal("system", "light", "dark")),
+  language: SerializableOptional(Schema.Literal("system", "en", "ko")),
   modelsDirectory: SerializableOptional(Schema.NonEmptyTrimmedString.pipe(Schema.maxLength(4_096))),
   devices: SerializableOptional(GpuDevicesConfigSchema),
   // Minutes a loaded model stays resident without requests; null disables idle unloading, absent means 60.

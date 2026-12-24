@@ -1,3 +1,4 @@
+import type { Message } from "../i18n"
 import { useCallback, useMemo } from "react"
 import { Atom, Registry, Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect"
@@ -33,9 +34,12 @@ export const localModelCommandFailure = (operation: LocalModelCommand, cause: Ca
   operation,
   rejection: Option.filter(Cause.failureOption(cause), Schema.is(LocalModelMutationFailed)),
 })
+const STOP_FAILED = "The model may still be running. Try stopping it again." satisfies Message
+
 export interface LocalModelStopStatus {
   readonly pending: boolean
-  readonly failure: Option.Option<string>
+  /** Told apart from its text, which follows the language shown. */
+  readonly failure: Option.Option<typeof STOP_FAILED>
 }
 export interface LocalModelCommandStatus {
   readonly pending: boolean
@@ -82,7 +86,7 @@ const makeLocalModels = Effect.gen(function* () {
   const addFromHuggingFace = effectQuery.Models.AddHuggingFaceModel
   const stopStatus = Atom.make((get): LocalModelStopStatus => {
     const result = get(stop)
-    return { pending: result.waiting, failure: Result.isFailure(result) && !result.waiting ? Option.some("The model may still be running. Try stopping it again.") : Option.none() }
+    return { pending: result.waiting, failure: Result.isFailure(result) && !result.waiting ? Option.some(STOP_FAILED) : Option.none() }
   })
   const state = Atom.make((get) => Result.map(get(query).result, localModelsFromCatalog))
   const catalog = Atom.make((get) => Result.map(

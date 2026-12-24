@@ -1,15 +1,16 @@
-import { formatMemorySize, localModelMemoryParts, localModelUnservedContext } from "@magnitudedev/client-common"
+import { formatMemorySize, localModelMemoryParts, localModelUnservedContext, t } from "@magnitudedev/client-common"
 import { Option } from "effect"
 import type { LocalModel, LocalModelAssessment } from "@magnitudedev/sdk"
 import { InfoIcon } from "@phosphor-icons/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
+import { rich } from "../lib/rich"
 
 type FitsAssessment = Extract<LocalModelAssessment, { readonly _tag: "Fits" }>
 
 /** A fitting model's info icon beside its memory, opening what that memory holds. */
 export function MemoryBreakdownInfo({ assessment, contextChoice }: { assessment: FitsAssessment; contextChoice?: LocalModel["contextChoice"] }) {
   return <Tooltip>
-    <TooltipTrigger render={<button type="button" aria-label="Memory breakdown" className="inline-flex shrink-0 rounded-sm text-slate-400 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-500 dark:hover:text-slate-300"><InfoIcon aria-hidden="true" className="size-3" /></button>} />
+    <TooltipTrigger render={<button type="button" aria-label={t("Memory breakdown")} className="inline-flex shrink-0 rounded-sm text-slate-400 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-500 dark:hover:text-slate-300"><InfoIcon aria-hidden="true" className="size-3" /></button>} />
     <TooltipContent className="max-w-md flex-col items-stretch gap-2 py-2.5"><MemoryBreakdownSummary assessment={assessment} contextChoice={contextChoice} /></TooltipContent>
   </Tooltip>
 }
@@ -21,7 +22,7 @@ export function MemoryBreakdownSummary({ assessment, contextChoice }: { assessme
   const parts = localModelMemoryParts(assessment).map((part, index) => ({ ...part, color: colors[index] }))
   const unserved = localModelUnservedContext(assessment, contextChoice)
   return <>
-    <span>This model takes up <span className="tabular-nums">{formatMemorySize(totalRequiredBytes)}</span> when loaded</span>
+    <span>{rich("This model takes up {size} when loaded", { size: <span className="tabular-nums">{formatMemorySize(totalRequiredBytes)}</span> })}</span>
     <span aria-hidden="true" className="flex h-1.5 gap-px overflow-hidden rounded-full">
       {parts.map(part => <span key={part.label} className={part.color} style={{ width: `${totalRequiredBytes > 0 ? part.bytes / totalRequiredBytes * 100 : 0}%` }} />)}
     </span>

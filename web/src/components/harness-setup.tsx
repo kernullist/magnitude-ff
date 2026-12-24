@@ -3,7 +3,7 @@ import { Result, useAtomValue } from "@effect-atom/atom-react"
 import { Brand, Effect } from "effect"
 import { CaretDownIcon, CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { HARNESS_PRIORITY, type HarnessId, type HarnessSetupPlatform, type ProviderModelId } from "@magnitudedev/sdk"
-import { useAgentClient } from "@magnitudedev/client-common"
+import { useAgentClient, t } from "@magnitudedev/client-common"
 import { writeClipboardText } from "../lib/clipboard"
 import { CopyCommand } from "./copy-command"
 import { ErrorNotice } from "./error-notice"
@@ -33,14 +33,14 @@ export function HarnessSetupList({ defaultModel, origin, remote, platform }: {
   remote: boolean
   platform: HarnessSetupPlatform
 }) {
-  return <section aria-label="Agents">
-    <p className="mb-4 text-sm text-slate-500">Copy an agent’s setup prompt and paste it into that agent, or any coding agent, on the computer you’re using now.</p>
+  return <section aria-label={t("Agents")}>
+    <p className="mb-4 text-sm text-slate-500">{t("Copy an agent’s setup prompt and paste it into that agent, or any coding agent, on the computer you’re using now.")}</p>
     <div className={pageLayout.harnessGrid}>
       {HARNESS_PRIORITY.map(harness => {
         const name = harnessNames[Brand.unbranded(harness)]
         return defaultModel === undefined
           ? <article key={harness} aria-label={name} className={pageLayout.harnessCard}>
-            <SetupHeader harness={harness} name={name}><Button disabled>Copy setup prompt</Button></SetupHeader>
+            <SetupHeader harness={harness} name={name}><Button disabled>{t("Copy setup prompt")}</Button></SetupHeader>
           </article>
           : <SetupCard key={harness} harness={harness} name={name} model={defaultModel} origin={origin} remote={remote} platform={platform} />
       })}
@@ -82,15 +82,15 @@ function SetupCard({ harness, name, model, origin, remote, platform }: {
   return <article aria-label={name} className={pageLayout.harnessCard}>
     <SetupHeader harness={harness} name={name}>
       {!Result.isFailure(setup) && <>
-        <button type="button" aria-expanded={open} aria-controls={promptId} disabled={!ready} onClick={() => setOpen(value => !value)} className="inline-flex cursor-pointer items-center gap-1 rounded text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 focus-visible:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-default disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100 dark:focus-visible:text-slate-100">Show prompt<CaretDownIcon aria-hidden="true" className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} /></button>
-        <Button aria-label={`Copy ${name} setup prompt`} disabled={!ready} onClick={() => ready && copy(setup.value.prompt)}>
-          {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}{copied ? "Copied" : "Copy setup prompt"}
+        <button type="button" aria-expanded={open} aria-controls={promptId} disabled={!ready} onClick={() => setOpen(value => !value)} className="inline-flex cursor-pointer items-center gap-1 rounded text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 focus-visible:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-default disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100 dark:focus-visible:text-slate-100">{t("Show prompt")}<CaretDownIcon aria-hidden="true" className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} /></button>
+        <Button aria-label={t("Copy {name} setup prompt", { name })} disabled={!ready} onClick={() => ready && copy(setup.value.prompt)}>
+          {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}{copied ? t("Copied") : t("Copy setup prompt")}
         </Button>
       </>}
     </SetupHeader>
-    {Result.isFailure(setup) && <ErrorNotice title="Couldn’t prepare the setup prompt" description="Check that a model is still downloaded, then try again." className="mt-3" />}
-    {copied && <span role="status" className="sr-only">{name} setup prompt copied</span>}
-    {failed && <ErrorNotice title="Couldn’t copy to the clipboard" className="mt-3" />}
-    {open && ready && <div id={promptId} className="mt-4"><CopyCommand multiline command={setup.value.prompt} label={`Copy the ${name} prompt shown`} /></div>}
+    {Result.isFailure(setup) && <ErrorNotice title={t("Couldn’t prepare the setup prompt")} description={t("Check that a model is still downloaded, then try again.")} className="mt-3" />}
+    {copied && <span role="status" className="sr-only">{t("{name} setup prompt copied", { name })}</span>}
+    {failed && <ErrorNotice title={t("Couldn’t copy to the clipboard")} className="mt-3" />}
+    {open && ready && <div id={promptId} className="mt-4"><CopyCommand multiline command={setup.value.prompt} label={t("Copy the {name} prompt shown", { name })} /></div>}
   </article>
 }

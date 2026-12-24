@@ -3,6 +3,7 @@ import { Atom, Result, useAtomValue } from "@effect-atom/atom-react"
 import { Duration, Effect, Option, Schedule, Stream, SubscriptionRef } from "effect"
 import type { MagnitudeConnection } from "@magnitudedev/sdk"
 import type { TrayRegistration } from "@magnitudedev/sdk/desktop-host"
+import { serviceText, t } from "@magnitudedev/client-common"
 import { useSession } from "./session"
 import { useSignInRecheck } from "./remote-access"
 
@@ -13,8 +14,8 @@ export interface StartupRetry {
 
 export const formatStartupRetryDescription = (retry: StartupRetry, nowMillis: number = Date.now()): string => {
   const seconds = Math.max(0, Math.ceil((retry.retryAtMillis - nowMillis) / 1000))
-  const timing = seconds === 0 ? "Retrying now…" : `Retrying in ${seconds} s.`
-  return `${retry.message} ${timing}`
+  const timing = seconds === 0 ? t("Retrying now…") : t("Retrying in {seconds} s.", { seconds })
+  return `${serviceText(retry.message)} ${timing}`
 }
 
 export const useRetryNowMillis = (active: boolean): number => {

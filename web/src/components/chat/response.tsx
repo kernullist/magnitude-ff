@@ -4,8 +4,11 @@ import {
   type ChatAssistantMessage,
   responseExceedsContext,
   responseMetrics,
+  responseStatus,
+  type ResponseStatus,
   responseStatusText,
 } from "@magnitudedev/sdk"
+import { formattingLocale, serviceText, t } from "@magnitudedev/client-common"
 import { ArrowCounterClockwiseIcon, PlusIcon } from "@phosphor-icons/react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -28,6 +31,23 @@ const partsText = (response: ChatAssistantMessage, part: "text" | "reasoning") =
   return joined
 }
 
+/** How a response that didn't simply complete is labelled. */
+const statusLabel = (status: ResponseStatus): Option.Option<string> => {
+  switch (status) {
+    case "running":
+    case "completed":
+      return Option.none()
+    case "length":
+      return Option.some(t("Output limit reached"))
+    case "failed":
+      return Option.some(t("Failed"))
+    case "stopped":
+      return Option.some(t("Stopped"))
+    case "interrupted":
+      return Option.some(t("Interrupted"))
+  }
+}
+
 export function ChatResponse({
   response: g,
   retry,
@@ -46,35 +66,46 @@ export function ChatResponse({
   const thinkingSince = running && g.content.at(-1)?._tag === "reasoning"
     ? g.content.find((part) => part._tag === "reasoning")?.time.started
     : undefined
-  const { label, problem: failure, detail } = responseStatusText(g)
+  const { problem: failure, detail } = responseStatusText(g)
   // Every measurement the engine reported, condensed onto one line; a bare number gets a word only where it'd be ambiguous.
-  const at = (speed: Option.Option<number>) => Option.match(speed, { onNone: () => "", onSome: (n) => ` at ${Math.round(n).toLocaleString()} tok/s` })
+  const rate = (speed: number) => Math.round(speed).toLocaleString(formattingLocale())
   const metrics = [
     // Prefill counts the tokens it computed, the ones its speed covers; those the cache already held follow.
     Option.map(m.inputTokens, (n) => {
       const cached = Option.getOrElse(m.cachedTokens, () => 0)
-      return `Prefill ${tokens(n - cached)}${at(m.prefillTokensPerSecond)}${cached > 0 ? ` (${number(cached)} cached)` : ""}`
+      const computed = tokens(n - cached)
+      return Option.match(m.prefillTokensPerSecond, {
+        onNone: () => cached > 0
+          ? t("Prefill {tokens} ({cached} cached)", { tokens: computed, cached: number(cached) })
+          : t("Prefill {tokens}", { tokens: computed }),
+        onSome: (speed) => cached > 0
+          ? t("Prefill {tokens} at {speed} tok/s ({cached} cached)", { tokens: computed, speed: rate(speed), cached: number(cached) })
+          : t("Prefill {tokens} at {speed} tok/s", { tokens: computed, speed: rate(speed) }),
+      })
     }),
-    Option.map(m.outputTokens, (n) => `Decode ${tokens(n)}${at(m.tokensPerSecond)}`),
-    Option.map(m.ttftMs, (n) => `TTFT ${seconds(n)}`),
-    Option.map(m.totalMs, (n) => `${seconds(n)} total`),
-    label,
+    Option.map(m.outputTokens, (n) => Option.match(m.tokensPerSecond, {
+      onNone: () => t("Decode {tokens}", { tokens: tokens(n) }),
+      onSome: (speed) => t("Decode {tokens} at {speed} tok/s", { tokens: tokens(n), speed: rate(speed) }),
+    })),
+    Option.map(m.ttftMs, (n) => t("TTFT {time}", { time: seconds(n) })),
+    Option.map(m.totalMs, (n) => t("{time} total", { time: seconds(n) })),
+    statusLabel(responseStatus(g)),
   ].flatMap(Option.toArray)
   return (
-    <article aria-label="Assistant response" className="chat-hover-group">
+    <article aria-label={t("Assistant response")} className="chat-hover-group">
       {reasoning && (
         <details className="mb-3">
           <summary className="cursor-pointer py-1 text-xs text-slate-500 dark:text-slate-400">
             {thinkingSince !== undefined
               ? <ThinkingFor started={DateTime.toEpochMillis(thinkingSince)} />
               : running && !content
-              ? "Thinking"
+              ? t("Thinking@@now")
               : Option.match(m.thoughtForMs, {
-                  onNone: () => "Thought process",
-                  onSome: (ms) => `Thought for ${seconds(ms)}`,
+                  onNone: () => t("Thought process"),
+                  onSome: (ms) => t("Thought for {time}", { time: seconds(ms) }),
                 })}
           </summary>
-          <div className="mt-2 whitespace-pre-wrap break-words border-l-2 border-slate-200 pl-3 text-[13px] leading-6 text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <div className="chat-message-text mt-2 whitespace-pre-wrap break-words border-l-2 border-slate-200 pl-3 text-[13px] leading-6 text-slate-500 dark:border-slate-700 dark:text-slate-400">
             {reasoning}
           </div>
         </details>
@@ -88,7 +119,7 @@ export function ChatResponse({
               role="alert"
               className="mt-3 text-xs leading-5 text-red-600 dark:text-red-400"
             >
-              {failure.value}
+              {serviceText(failure.value)}
             </p>
           )}
           {Option.isSome(detail) && (
@@ -100,14 +131,14 @@ export function ChatResponse({
           <div className="mt-1 flex items-center">
             <span className="chat-message-actions">
               {Option.match(g.end, { onNone: () => null, onSome: (end) => <SentAt time={DateTime.toEpochMillis(end.time)} /> })}
-              {content && <CopyText text={content} label="Copy response" notify={notify} />}
+              {content && <CopyText text={content} label={t("Copy response")} notify={notify} />}
               {retry && responseExceedsContext(g) && newChat ? (
-                <button type="button" className="chat-message-action" aria-label="New chat" title="New chat" onClick={newChat}>
+                <button type="button" className="chat-message-action" aria-label={t("New chat")} title={t("New chat")} onClick={newChat}>
                   <PlusIcon />
                 </button>
               ) : (
                 retry && (
-                  <button type="button" className="chat-message-action" aria-label="Retry response" title="Retry response" onClick={retry}>
+                  <button type="button" className="chat-message-action" aria-label={t("Retry response")} title={t("Retry response")} onClick={retry}>
                     <ArrowCounterClockwiseIcon />
                   </button>
                 )
@@ -162,7 +193,7 @@ const ChatMarkdown = memo(function ChatMarkdown({
       ),
       img: ({ alt }) => (
         <span className="text-slate-500">
-          {alt ? `[Image: ${alt}]` : "[Image]"}
+          {alt ? t("[Image: {alt}]", { alt }) : t("[Image]")}
         </span>
       ),
     }),

@@ -1,5 +1,5 @@
 import { Context, Schema, type Effect, type Option, type Stream } from "effect"
-import type { AppearancePreference, ApplicationSnapshot } from "@magnitudedev/sdk/desktop-host"
+import type { AppearancePreference, ApplicationSnapshot, LanguagePreference } from "@magnitudedev/sdk/desktop-host"
 import type { HostAction, ModelTrayPresentation, QuitFailureDecision } from "./contracts"
 
 export class ApplicationHostFailed extends Schema.TaggedError<ApplicationHostFailed>()("ApplicationHostFailed", {
@@ -11,10 +11,10 @@ export interface HostWindow {
   readonly platform: string
 }
 
-/** Where the viewer's appearance preference is kept: Electron main, or the browser. */
-export interface HostAppearance {
-  readonly read: Effect.Effect<AppearancePreference, ApplicationHostFailed>
-  readonly save: (preference: AppearancePreference) => Effect.Effect<void, ApplicationHostFailed>
+/** Where one of the viewer's preferences is kept: Electron main, or the browser. */
+export interface HostPreference<Preference> {
+  readonly read: Effect.Effect<Preference, ApplicationHostFailed>
+  readonly save: (preference: Preference) => Effect.Effect<void, ApplicationHostFailed>
 }
 
 /** What the native open dialog chooses: one folder. */
@@ -41,7 +41,8 @@ export interface HostShell {
  */
 export interface ApplicationHost {
   readonly window: Option.Option<HostWindow>
-  readonly appearance: HostAppearance
+  readonly appearance: HostPreference<AppearancePreference>
+  readonly language: HostPreference<LanguagePreference>
   readonly shell: Option.Option<HostShell>
 }
 export const ApplicationHost = Context.GenericTag<ApplicationHost>("client/ApplicationHost")

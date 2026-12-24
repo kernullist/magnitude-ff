@@ -6,11 +6,12 @@ import { Deferred, Effect, Either, Exit, Layer, Option, Runtime, Scope } from "e
 import { FetchHttpClient } from "@effect/platform"
 import { readRemoteAccess } from "@magnitudedev/sdk"
 import {
-  AgentClientProvider, ApplicationSession, applicationClientLayer, createAgentClient, makeFirstPartyConnection, useAgentClient,
+  AgentClientProvider, ApplicationSession, applicationClientLayer, createAgentClient, getLanguage, initializeLanguage, makeFirstPartyConnection, subscribeLanguage, t, useAgentClient,
   type ApplicationHost,
 } from "@magnitudedev/client-common"
 import { initializeAppearance } from "./stores/appearance-store"
-import { appearanceReadError } from "./appearance"
+import { appearanceReadError, languageUnreadable } from "./appearance"
+import { useLanguage } from "./lib/language"
 import { SessionProvider } from "./session"
 import { ServiceConnectionProvider } from "./service-view"
 import { App, AppShell } from "./app"
@@ -46,30 +47,43 @@ function BootShell({ platform }: { platform: string | undefined }) {
 function SessionGate({ platform }: { platform: string | undefined }) {
   const client = useAgentClient()
   const session = useAtomValue(useMemo(() => client.runtime.atom(ApplicationSession), [client]))
-  if (Result.isSuccess(session)) return <SessionProvider session={session.value}><App /></SessionProvider>
-  if (Result.isFailure(session)) return <div className="p-6"><ErrorNotice title="Magnitude couldn’t open" description="Reload this window. If it still won’t open, restart Magnitude." /></div>
+  // Text is written while rendering, so a change of language renders the app anew.
+  const language = useLanguage()
+  if (Result.isSuccess(session)) return <SessionProvider session={session.value}><App key={language} /></SessionProvider>
+  if (Result.isFailure(session)) return <div className="p-6"><ErrorNotice title={t("Magnitude couldn’t open")} description={t("Reload this window. If it still won’t open, restart Magnitude.")} /></div>
   return <BootShell platform={platform} />
+}
+
+/** Outside the app, which is rendered anew for another language, so it follows the language itself. */
+function ApplicationBoundary({ children }: { children: ReactNode }) {
+  useLanguage()
+  return (
+    <ErrorBoundary
+      className="p-6"
+      title={t("Magnitude ran into an unexpected error")}
+      description={t("Reload this window to continue.")}
+      actionLabel={t("Reload")}
+      onReset={() => window.location.reload()}
+    >
+      {children}
+    </ErrorBoundary>
+  )
 }
 
 /** Renders the app into `#root` for one host; this is the entry's single Effect boundary. */
 export const renderApplication = <E,>(entry: ApplicationEntry<E>) => {
   const root = createRoot(document.getElementById("root")!)
-  const renderWithBoundary = (content: ReactNode) => root.render(
-    <ErrorBoundary
-      className="p-6"
-      title="Magnitude ran into an unexpected error"
-      description="Reload this window to continue."
-      actionLabel="Reload"
-      onReset={() => window.location.reload()}
-    >
-      {content}
-    </ErrorBoundary>,
-  )
+  const renderWithBoundary = (content: ReactNode) => root.render(<ApplicationBoundary>{content}</ApplicationBoundary>)
   const platform = Option.getOrUndefined(Option.map(entry.host.window, window => window.platform))
   if (platform !== undefined) document.documentElement.dataset.desktopPlatform = platform
   const boot = Effect.gen(function* () {
     const appearance = yield* entry.host.appearance.read.pipe(Effect.either)
     initializeAppearance(Either.isRight(appearance) ? appearance.right : "system")
+    const language = yield* entry.host.language.read.pipe(Effect.either)
+    initializeLanguage(Either.isRight(language) ? language.right : "system", navigator.language)
+    const announce = () => { document.documentElement.lang = getLanguage() }
+    announce()
+    subscribeLanguage(announce)
     renderWithBoundary(<BootShell platform={platform} />)
     const origin = yield* entry.origin
     // A browser on another device signs in before it connects. If the service can't be reached yet,
@@ -88,11 +102,11 @@ export const renderApplication = <E,>(entry: ApplicationEntry<E>) => {
     window.addEventListener("pagehide", event => { if (!event.persisted) Runtime.runFork(runtime)(Scope.close(scope, Exit.void)) })
     const connection = yield* makeFirstPartyConnection(applicationClientLayer({ origin, host: entry.host, reconnect: entry.reconnect }).pipe(Layer.provide(FetchHttpClient.layer))).pipe(Effect.provideService(Scope.Scope, scope))
     const client = createAgentClient(connection.client, { host: entry.host, navigation: entry.navigation })
-    const readError = Either.isLeft(appearance) ? "The saved appearance could not be read. Using System appearance." : null
-    renderWithBoundary(<RegistryProvider initialValues={[[appearanceReadError, readError]]}><AgentClientProvider tag={client}><ServiceConnectionProvider connection={connection.client.connection}><RemoteAccessProvider access={{ origin, canSignIn: entry.canSignIn, remote }}><SessionGate platform={platform} /></RemoteAccessProvider></ServiceConnectionProvider></AgentClientProvider></RegistryProvider>)
+    const readError = Either.isLeft(appearance) ? t("The saved appearance could not be read. Using System appearance.") : null
+    renderWithBoundary(<RegistryProvider initialValues={[[appearanceReadError, readError], [languageUnreadable, Either.isLeft(language)]]}><AgentClientProvider tag={client}><ServiceConnectionProvider connection={connection.client.connection}><RemoteAccessProvider access={{ origin, canSignIn: entry.canSignIn, remote }}><SessionGate platform={platform} /></RemoteAccessProvider></ServiceConnectionProvider></AgentClientProvider></RegistryProvider>)
   })
   Effect.runPromise(boot).catch(error => {
     console.error(error)
-    root.render(<div className="p-6"><ErrorNotice title="Magnitude couldn’t open" description="Quit Magnitude and open it again." /></div>)
+    root.render(<div className="p-6"><ErrorNotice title={t("Magnitude couldn’t open")} description={t("Quit Magnitude and open it again.")} /></div>)
   })
 }

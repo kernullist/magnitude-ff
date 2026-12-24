@@ -10,6 +10,7 @@ import {
   reasoningLevels,
   type ChatRequestSettings,
   localModelResidency,
+  t,
   useAgentClient,
 } from "@magnitudedev/client-common"
 import { SettingsGroup, SettingsRow } from "../settings-row"
@@ -40,7 +41,7 @@ export function ChatModelSettings({ onOpenModels, initialModel }: { onOpenModels
   const [chosen, setChosen] = useState<string | undefined>(undefined)
   // The model on show, so the default stays put when another model loads or a list refresh reorders the picker.
   const shown = useRef<string | undefined>(undefined)
-  if (Result.isFailure(result) || Result.isFailure(savedResult)) return <ErrorNotice title="Couldn’t read chat settings" description={errorText(Result.isFailure(result) ? result : savedResult) ?? "Try again."} />
+  if (Result.isFailure(result) || Result.isFailure(savedResult)) return <ErrorNotice title={t("Couldn’t read chat settings")} description={errorText(Result.isFailure(result) ? result : savedResult) ?? t("Try again.")} />
   if (chatModelsPending({ servable: result, local, defaults: savedResult, models })) return <ChatModelSettingsSkeleton />
   if (!Result.isSuccess(result) || !Result.isSuccess(savedResult)) return null
   const saved = savedResult.value
@@ -52,19 +53,19 @@ export function ChatModelSettings({ onOpenModels, initialModel }: { onOpenModels
       name: nameOf(entry),
       context: contextFor(entry),
       loaded: found !== undefined && Option.exists(localModelResidency(found), (residency) => residency._tag === "Ready"),
-      note: ServingModelId.make(entry.id) in saved ? "Custom settings" : null,
+      note: ServingModelId.make(entry.id) in saved ? t("Custom settings") : null,
     }
   }))
   const targeted = initialModel === undefined ? undefined : models.find(entry => localFor(entry.id)?.modelId === initialModel)?.id
   // A shortcut to a model chat can't use now (it stopped fitting or went away since): say so instead of opening
   // another model's settings, which could then be edited by mistake.
   if (initialModel !== undefined && targeted === undefined && chosen === undefined && pickerModels.length > 0) return <SettingsGroup>
-    <SettingsRow label="Model" hint="The model you opened can't be used for chat right now, so it has no chat settings. Choose a model to set."
+    <SettingsRow label={t("Model")} hint={t("The model you opened can't be used for chat right now, so it has no chat settings. Choose a model to set.")}
       control={<ModelSettingsPicker models={pickerModels} model={undefined} onModel={setChosen} />} />
   </SettingsGroup>
   const current = pickerModels.find(entry => entry.model.id === (chosen ?? targeted ?? shown.current)) ?? pickerModels[0]
   const model = current?.model
-  if (!current || !model) return <p className="text-sm text-slate-500">Download a model to set its chat settings.</p>
+  if (!current || !model) return <p className="text-sm text-slate-500">{t("Download a model to set its chat settings.")}</p>
   shown.current = model.id
   const localModel = localFor(model.id)
   const limit = contextLimitFor(model)
@@ -75,7 +76,7 @@ export function ChatModelSettings({ onOpenModels, initialModel }: { onOpenModels
       : "auto-native"
   return <>
     <SettingsGroup>
-      <SettingsRow label="Model" hint="Each model keeps its own settings. Every chat with it uses them from its next message."
+      <SettingsRow label={t("Model")} hint={t("Each model keeps its own settings. Every chat with it uses them from its next message.")}
         control={<ModelSettingsPicker models={pickerModels} model={current} onModel={setChosen} />} />
     </SettingsGroup>
     <ModelSettings key={model.id} model={model} saved={saved} context={contextFor(model)} contextLimit={limit} contextMode={contextMode} onOpenModels={onOpenModels} />
@@ -116,16 +117,16 @@ function ModelSettings({ model, saved, context, contextLimit, contextMode, onOpe
   const levels = reasoningLevels(model)
   const effort = Option.getOrUndefined(reasoningEffortFor(model, shown.reasoningEffort))
   return <SettingsGroup>
-    <SettingsRow label={customized ? "Customized" : "Standard settings"}
-      hint={customized ? "Changed settings are marked with a dot." : "The settings this model's makers recommend."}
-      alert={Result.isFailure(saving) && !saving.waiting ? <ErrorNotice title="These settings weren’t saved" description={errorText(saving) ?? "Try again."} /> : undefined}
-      control={customized && <button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100" onClick={reset}>Reset to standard</button>} />
-    {levels.length > 1 && <SettingsRow label="Thinking" hint="Where new chats start; each chat can change it beside Send."
-      control={<div role="radiogroup" aria-label="Default thinking level" className="model-picker-levels">
+    <SettingsRow label={customized ? t("Customized") : t("Standard settings")}
+      hint={customized ? t("Changed settings are marked with a dot.") : t("The settings this model's makers recommend.")}
+      alert={Result.isFailure(saving) && !saving.waiting ? <ErrorNotice title={t("These settings weren’t saved")} description={errorText(saving) ?? t("Try again.")} /> : undefined}
+      control={customized && <button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100" onClick={reset}>{t("Reset to standard")}</button>} />
+    {levels.length > 1 && <SettingsRow label={t("Thinking")} hint={t("Where new chats start; each chat can change it beside Send.")}
+      control={<div role="radiogroup" aria-label={t("Default thinking level")} className="model-picker-levels">
         {levels.map(level => <button key={level.value} type="button" role="radio" aria-checked={level.value === effort} onClick={() => patch({ reasoningEffort: Option.some(level.value) })}>{level.label}</button>)}
       </div>} />}
     <div className="px-4 pb-5">
-      {!valid(shown) && <p role="alert" className="mt-3 text-xs text-red-600 dark:text-red-400">Some values are out of range, so they haven't been saved.</p>}
+      {!valid(shown) && <p role="alert" className="mt-3 text-xs text-red-600 dark:text-red-400">{t("Some values are out of range, so they haven't been saved.")}</p>}
       <ChatSettingsFields settings={shown} patch={patch} context={context || undefined} contextLimit={contextLimit}
         contextMode={contextMode} onOpenModels={onOpenModels}
         maxOutput={model.top_provider.max_completion_tokens || undefined} changed={standard} />

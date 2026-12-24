@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { Option } from "effect"
 import { Popover } from "@base-ui/react/popover"
 import type { InferenceModel, ReasoningEffort, ResponseReasoningEffort } from "@magnitudedev/sdk"
-import { reasoningEffortFor, reasoningLevels } from "@magnitudedev/client-common"
+import { reasoningEffortFor, reasoningLevels, t } from "@magnitudedev/client-common"
 import { CheckIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
 import { Input } from "../ui/input"
 import { composingKey } from "./keyboard"
@@ -52,7 +52,7 @@ export function ModelSearch({ inputRef, value, onChange, onPickFirst }: {
 }) {
   return <div className="model-picker-search">
     <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-4.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
-    <Input ref={inputRef} value={value} onChange={event => onChange(event.target.value)} placeholder="Find a model" aria-label="Find a model"
+    <Input ref={inputRef} value={value} onChange={event => onChange(event.target.value)} placeholder={t("Find a model")} aria-label={t("Find a model")}
       className="h-8 pl-8 text-[13px]" onKeyDown={event => {
         if (composingKey(event.nativeEvent.isComposing, event.keyCode)) { event.stopPropagation(); return }
         if (event.key === "Enter") { event.preventDefault(); onPickFirst() }
@@ -67,8 +67,8 @@ export const thinkingSuffix = (model: InferenceModel | undefined, selected: Opti
   const levels = reasoningLevels(model)
   if (levels.length === 0) return null
   const effort = Option.getOrUndefined(reasoningEffortFor(model, selected))
-  const label = levels.find(level => level.value === effort)?.label ?? levels[0]!.label
-  return label === "Off" ? "Thinking off" : label
+  const { value, label } = levels.find(level => level.value === effort) ?? levels[0]!
+  return value === "none" || value === "off" ? t("Thinking off") : label
 }
 
 /** One model row inside the picker's listbox. */
@@ -84,7 +84,7 @@ export function ModelPickerOption({ entry, current, onSelect }: {
       <NamedLogo name={entry.model.name} lab={labForName(entry.model.name)} className="size-3 shrink-0" />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="min-w-0 truncate">{entry.name}</span>
-        {entry.loaded && <span className="model-picker-loaded"><span aria-hidden="true" className="model-picker-loaded-dot" />Loaded</span>}
+        {entry.loaded && <span className="model-picker-loaded"><span aria-hidden="true" className="model-picker-loaded-dot" />{t("Loaded")}</span>}
       </span>
       <span className="shrink-0 text-xs text-slate-400">{contextLabel(entry.context)}</span>
       <span className="flex size-4 shrink-0 items-center justify-center">{current && <CheckIcon className="size-3.5" />}</span>
@@ -151,7 +151,7 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") stepModelRows(event, list.current)
   }
   return <Popover.Root open={open} onOpenChange={next => { setOpen(next); if (!next) setSearch("") }}>
-    <Popover.Trigger disabled={models.length === 0} aria-label={`Model and thinking: ${name}${suffix ? `, ${suffix}` : ""}`}
+    <Popover.Trigger disabled={models.length === 0} aria-label={suffix ? t("Model and thinking: {name}, {level}", { name, level: suffix }) : t("Model and thinking: {name}", { name })}
       className="model-picker-trigger">
       {model && <NamedLogo name={model.name} lab={labForName(model.name)} className="size-3 shrink-0" />}
       <span className="truncate">{name}</span>
@@ -161,24 +161,24 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
       <Popover.Positioner side="top" align="end" sideOffset={6} className="isolate z-50">
         <Popover.Popup ref={popup} initialFocus={popup} className="chat-popover w-[25rem] max-w-[calc(100vw-2rem)]" onKeyDown={onKeyDown}>
           {levels.length > 0 && <div className="model-picker-thinking">
-            <span>Thinking</span>
-            <div role="radiogroup" aria-label="Thinking level" className="model-picker-levels">
+            <span>{t("Thinking")}</span>
+            <div role="radiogroup" aria-label={t("Thinking level")} className="model-picker-levels">
               {levels.map(level => <button key={level.value} type="button" role="radio" aria-checked={level.value === effort}
                 onClick={() => onEffort(level.value)}>{level.label}</button>)}
             </div>
           </div>}
           <ModelSearch inputRef={searchBox} value={search} onChange={setSearch} onPickFirst={() => { if (shown[0]) pick(shown[0].model) }} />
-          <div ref={list} role="listbox" aria-label="Model" className="chat-popover-list"
+          <div ref={list} role="listbox" aria-label={t("Model")} className="chat-popover-list"
             onFocus={event => { focused.current = event.target.dataset.modelId ?? null }}
             onBlur={event => {
               if (event.relatedTarget !== null || committedOrder.current === order) focused.current = null
             }}>
-            {shown.length === 0 && <p className="px-2 py-1.5 text-slate-500">No models match.</p>}
+            {shown.length === 0 && <p className="px-2 py-1.5 text-slate-500">{t("No models match.")}</p>}
             {shown.map(entry => (
               <ModelPickerOption key={entry.model.id} entry={entry} current={entry.model.id === model?.id} onSelect={pick} />
             ))}
           </div>
-          <button type="button" className="model-picker-manage" onClick={() => { setOpen(false); onManage() }}>Manage models…</button>
+          <button type="button" className="model-picker-manage" onClick={() => { setOpen(false); onManage() }}>{t("Manage models…")}</button>
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>

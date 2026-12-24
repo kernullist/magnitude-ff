@@ -1,5 +1,6 @@
 import { Option } from "effect"
 import { curatedDrafterName, type LocalModel, type LocalModelPart } from "@magnitudedev/sdk"
+import { t } from "../i18n"
 import { formatStorageSize } from "../utils/format-bytes"
 
 export interface MissingModelPart {
@@ -9,7 +10,7 @@ export interface MissingModelPart {
 
 /** What a model part adds, as Details and the CLI name it. */
 export const modelPartName = (part: LocalModelPart): string =>
-  part === "Projector" ? "Image input" : part === "Drafter" ? "Drafter" : "Update"
+  part === "Projector" ? t("Image input") : part === "Drafter" ? t("Drafter") : t("Update")
 
 /** Missing optional parts (currently projector for external VLMs) that can be downloaded on demand. */
 export const missingModelPartOffers = (model: LocalModel): readonly MissingModelPart[] => {
@@ -22,7 +23,7 @@ export const missingModelPartOffers = (model: LocalModel): readonly MissingModel
 
 /** "Download (1.0 GB)", or "Download" when its bytes are already on this computer. */
 export const modelPartDownloadLabel = ({ downloadBytes }: MissingModelPart): string =>
-  downloadBytes > 0 ? `Download (${formatStorageSize(downloadBytes)})` : "Download"
+  downloadBytes > 0 ? t("Download ({size})", { size: formatStorageSize(downloadBytes) }) : t("Download")
 
 /**
  * Why a model runs without its automatic drafter, installed or not.
@@ -30,10 +31,10 @@ export const modelPartDownloadLabel = ({ downloadBytes }: MissingModelPart): str
 export const drafterWithheldNote = (model: LocalModel): Option.Option<string> => {
   if (!model.drafterWithheld) return Option.none()
   const serving = model.servingState
-  if (serving._tag !== "Assessed") return Option.some("Off - this model doesn't fit this computer with it")
+  if (serving._tag !== "Assessed") return Option.some(t("Off - this model doesn't fit this computer with it"))
   return Option.some(serving.assessment._tag === "Fits"
-    ? "Off - this model fits this computer only without it"
-    : "Off - this model doesn't fit this computer")
+    ? t("Off - this model fits this computer only without it")
+    : t("Off - this model doesn't fit this computer"))
 }
 
 export type ExploreDrafterState =

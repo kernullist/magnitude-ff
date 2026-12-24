@@ -13,7 +13,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react"
 import { huggingFaceRepositoryUrl } from "@magnitudedev/sdk"
-import { formatContext, formatStorageSize } from "@magnitudedev/client-common"
+import { formatContext, formatStorageSize, t } from "@magnitudedev/client-common"
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "../ui/button"
 import { Input } from "../ui/input"
@@ -37,7 +37,8 @@ import {
 import { OfferedModelsSkeleton } from "./skeletons"
 import { ExpandingModel, type OfferedModel } from "./expanding-model"
 import type { Recommendation } from "./recommendations"
-import type { QuantView } from "./view"
+import { placementPhraseText, type QuantView } from "./view"
+import { rich } from "@/lib/rich"
 
 /** A family Magnitude runs, as the Supported families dropdown names it. */
 export interface RunnableFamily {
@@ -59,7 +60,7 @@ export const familySearchQuery = (models: string): string => {
 }
 
 export const runnableSummary = (families: readonly RunnableFamily[]) =>
-  `Magnitude runs models built on ${families.filter(family => !family.comingSoon).map(family => family.models).join(", ")}, including their finetunes.`
+  t("Magnitude runs models built on {families}, including their finetunes.", { families: families.filter(family => !family.comingSoon).map(family => family.models).join(", ") })
 
 /** Supported families dropdown beside the search bar: hover a family to reveal Search →, click to search Hugging Face. */
 export function SupportedFamiliesDropdown({
@@ -94,7 +95,7 @@ export function SupportedFamiliesDropdown({
         className="h-11 gap-2 rounded-lg border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:border-slate-750 dark:bg-slate-850 dark:text-slate-300 dark:hover:text-slate-100"
       >
         <InfoIcon aria-hidden="true" className="size-4 text-slate-400" />
-        <span>Supported families</span>
+        <span>{t("Supported families")}</span>
         <CaretDownIcon aria-hidden="true" className={cn("size-3 text-slate-400 transition-transform", open && "rotate-180")} />
       </Button>
       {open && (
@@ -103,7 +104,7 @@ export function SupportedFamiliesDropdown({
           className="absolute right-0 top-12 z-30 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-750 dark:bg-slate-850"
         >
           <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-            Click a family to search Hugging Face
+            {t("Click a family to search Hugging Face")}
           </p>
           <div className="space-y-0.5" onMouseLeave={() => setHovered(null)}>
             {families.map(family => {
@@ -116,7 +117,7 @@ export function SupportedFamiliesDropdown({
                   >
                     <LabMark lab={family.lab} className="size-4 opacity-70" />
                     <span className="min-w-0 flex-1 truncate">{family.models}</span>
-                    <Badge tone="amber">Coming soon</Badge>
+                    <Badge tone="amber">{t("Coming soon")}</Badge>
                   </div>
                 )
               }
@@ -146,7 +147,7 @@ export function SupportedFamiliesDropdown({
                       isHovered ? "opacity-100" : "opacity-0",
                     )}
                   >
-                    Search
+                    {t("Search")}
                     <ArrowRightIcon aria-hidden="true" className="size-3" />
                   </span>
                 </button>
@@ -154,7 +155,7 @@ export function SupportedFamiliesDropdown({
             })}
           </div>
           <p className="mt-2 border-t border-slate-200 px-2 pb-1 pt-2.5 text-xs text-slate-500 dark:border-slate-750">
-            Any GGUF quant, finetune, or uncensored variant built on these families runs too.
+            {t("Any GGUF quant, finetune, or uncensored variant built on these families runs too.")}
           </p>
         </div>
       )}
@@ -219,7 +220,7 @@ function NextPage({ onReach }: { onReach: () => void }) {
     observer.observe(target)
     return () => observer.disconnect()
   }, [])
-  return <div ref={ref} className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={() => reach.current()}>More results</Button></div>
+  return <div ref={ref} className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={() => reach.current()}>{t("More results")}</Button></div>
 }
 
 /** Hover dwell before warming a collapsed repository's full quant list. */
@@ -270,7 +271,7 @@ function OfferedCard({ model, expanded, prefetched, onPrefetch, download, drafte
             onClick={() => setShowAllRepoQuants(value => !value)}
             className="cursor-pointer text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
           >
-            {showAllRepoQuants ? "Show recommended quants" : "View all repo quants"}
+            {showAllRepoQuants ? t("Show recommended quants") : t("View all repo quants")}
           </button>
         </div>
       ) : undefined}
@@ -324,8 +325,8 @@ function ExpandedPickPanel({
 
   const hasRepo = model.quants.some(quant => quant.repository !== null)
   const subtitleParts = [
-    model.contextLimit !== null ? `Up to ${formatContext(model.contextLimit)} context` : null,
-    model.drafter && !current.drafterWithheld ? `${model.drafter.method} drafter` : null,
+    model.contextLimit !== null ? t("Up to {context} context", { context: formatContext(model.contextLimit) }) : null,
+    model.drafter && !current.drafterWithheld ? t("{method} drafter", { method: model.drafter.method }) : null,
     current.repository,
   ].filter(Boolean)
 
@@ -348,13 +349,13 @@ function ExpandedPickPanel({
               onClick={onToggleAllQuants}
               className="cursor-pointer text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
             >
-              {showAllQuants ? "Show recommended quants" : "View all repo quants"}
+              {showAllQuants ? t("Show recommended quants") : t("View all repo quants")}
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close details"
+            aria-label={t("Close details")}
             className="cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
           >
             <XIcon className="size-4" />
@@ -366,7 +367,7 @@ function ExpandedPickPanel({
         {showAllQuants && displayModel.checking ? (
           <p role="status" className="flex items-center gap-2 py-4 text-xs text-slate-500">
             <CircleNotchIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
-            Checking every quant in this repository…
+            {t("Checking every quant in this repository…")}
           </p>
         ) : showAllQuants ? (
           <QuantList
@@ -402,7 +403,7 @@ function ExpandedPickPanel({
             onClick={() => onExploreFinetunes(model.name)}
             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
           >
-            <span>Explore finetunes &amp; uncensored versions</span>
+            <span>{t("Explore finetunes & uncensored versions")}</span>
             <ArrowRightIcon aria-hidden="true" className="size-3" />
           </button>
         </div>
@@ -420,7 +421,7 @@ function PickLabMark({ lab, downloaded }: { lab: ModelLab | undefined; downloade
       {downloaded && (
         <>
           <span
-            aria-label="Downloaded"
+            aria-label={t("Downloaded")}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
             className="absolute -bottom-1 -right-1 inline-flex cursor-pointer items-center justify-center"
@@ -440,7 +441,7 @@ function PickLabMark({ lab, downloaded }: { lab: ModelLab | undefined; downloade
               className="pointer-events-none absolute bottom-full left-0 z-30 mb-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-100 shadow-lg dark:border-slate-700 dark:bg-slate-925"
             >
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-green-400" />
-              Downloaded
+              {t("Downloaded")}
             </span>
           )}
         </>
@@ -486,11 +487,11 @@ function MagnitudePicksSection({
   const gridCols = picks.length === 1 ? "grid-cols-1" : picks.length === 2 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1 md:grid-cols-3"
 
   return (
-    <section className="mb-7" aria-label="Magnitude Picks">
+    <section className="mb-7" aria-label={t("Magnitude Picks")}>
       <div className="mb-2.5 flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 font-heading text-sm font-semibold text-slate-900 dark:text-slate-100">
           <StarIcon weight="fill" aria-hidden="true" className="size-3.5 text-blue-500" />
-          Magnitude Picks
+          {t("Magnitude Picks")}
         </span>
       </div>
 
@@ -549,7 +550,7 @@ function MagnitudePicksSection({
                     <span className="my-1 block h-1.5 rounded-full bg-slate-100 dark:bg-slate-800" />
                   )}
                   <span className="mt-1 flex items-baseline justify-between gap-2 text-[11px]">
-                    <span className="truncate text-slate-500 dark:text-slate-400">{best.phrase ?? fitLabel(best)}</span>
+                    <span className="truncate text-slate-500 dark:text-slate-400">{best.phrase ? placementPhraseText(best.phrase) : fitLabel(best)}</span>
                     <span className="shrink-0 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">{formatStorageSize(best.sizeBytes)}</span>
                   </span>
                 </span>
@@ -599,35 +600,36 @@ function UncheckedCard({ repository, name, lab, gated, retrying, retry, huggingF
   onStartSignIn: () => void
 }) {
   const hfState = huggingFace?.state ?? "SignedIn"
+  const terms = <RepositoryLink repository={repository}>{t("accept its terms")}</RepositoryLink>
   const description = !gated
-    ? "Couldn't check how this runs here."
+    ? t("Couldn't check how this runs here.")
     : hfState === "SignedOut"
-      ? <>Gated on Hugging Face. Sign in and <RepositoryLink repository={repository}>accept its terms</RepositoryLink> to check this model.</>
+      ? rich("Gated on Hugging Face. Sign in and {terms} to check this model.", { terms })
       : hfState === "SigningIn"
-        ? <>Gated on Hugging Face. Finish signing in, then <RepositoryLink repository={repository}>accept its terms</RepositoryLink> to check this model.</>
-        : "Gated on Hugging Face. Accept its terms on Hugging Face to check this model."
+        ? rich("Gated on Hugging Face. Finish signing in, then {terms} to check this model.", { terms })
+        : t("Gated on Hugging Face. Accept its terms on Hugging Face to check this model.")
   const actions = !gated
     ? <Button size="sm" variant="outline" disabled={retrying} onClick={retry}>
-        {retrying ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />Checking…</> : "Try again"}
+        {retrying ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />{t("Checking…")}</> : t("Try again")}
       </Button>
     : hfState === "SignedOut" && huggingFace
       ? <Button size="sm" variant="outline" disabled={retrying || huggingFace.starting} onClick={onStartSignIn}>
           {retrying
-            ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />Checking…</>
+            ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />{t("Checking…")}</>
             : huggingFace.starting
-              ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />Signing in…</>
-              : "Sign in"}
+              ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />{t("Signing in…")}</>
+              : t("Sign in")}
         </Button>
       : hfState === "SigningIn"
         ? <Button size="sm" variant="outline" disabled>
-            <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />Signing in…
+            <CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />{t("Signing in…")}
           </Button>
         : <span className="flex shrink-0 items-center gap-1.5">
             <a href={huggingFaceRepositoryUrl(repository)} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Accept terms<ArrowUpRightIcon aria-hidden="true" />
+              {t("Accept terms")}<ArrowUpRightIcon aria-hidden="true" />
             </a>
             <Button size="sm" variant="ghost" disabled={retrying} onClick={retry}>
-              {retrying ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />Checking…</> : "Check again"}
+              {retrying ? <><CircleNotchIcon aria-hidden="true" className="motion-safe:animate-spin" />{t("Checking…")}</> : t("Check again")}
             </Button>
           </span>
   return <div className={cn(cardClass, "px-4 py-3")}>
@@ -665,7 +667,7 @@ function UnsupportedResultsDisclosure({ items }: { items: readonly UnsupportedSe
       >
         {open ? <CaretDownIcon aria-hidden="true" className="size-3" /> : <CaretRightIcon aria-hidden="true" className="size-3" />}
         <span>
-          {items.length} {items.length === 1 ? "result doesn’t" : "results don’t"} run in Magnitude yet
+          {items.length === 1 ? t("1 result doesn’t run in Magnitude yet") : t("{count} results don’t run in Magnitude yet", { count: items.length })}
         </span>
       </button>
       {open && (
@@ -689,19 +691,19 @@ export function ExploreIdle({ withPicks = false }: { withPicks?: boolean }) {
   if (withPicks) {
     return <div className="mt-3 flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-200 px-6 py-8 text-center dark:border-slate-750">
       <HuggingFaceLogo className="size-6" />
-      <p className="text-[13px] text-slate-500">Or search for anything else — Hugging Face results show here</p>
+      <p className="text-[13px] text-slate-500">{t("Or search for anything else — Hugging Face results show here")}</p>
     </div>
   }
   return <div className={cn(cardClass, "flex flex-col items-center gap-3 px-6 py-12 text-center")}>
     <HuggingFaceLogo className="size-8" />
-    <p className="text-[13px] text-slate-500">Results from Hugging Face show here</p>
+    <p className="text-[13px] text-slate-500">{t("Results from Hugging Face show here")}</p>
   </div>
 }
 
-const POPULAR_TABS: readonly { readonly id: PopularHuggingFaceTab; readonly label: string }[] = [
-  { id: "popular", label: "Popular" },
-  { id: "uncensored", label: "Uncensored" },
-  { id: "finetunes", label: "Finetunes" },
+const popularTabs = (): readonly { readonly id: PopularHuggingFaceTab; readonly label: string }[] => [
+  { id: "popular", label: t("Popular") },
+  { id: "uncensored", label: t("Uncensored") },
+  { id: "finetunes", label: t("Finetunes") },
 ]
 
 /** Explore tab of the unified Models hub: Search + Supported families dropdown, 2-section Idle (Magnitude Picks + Popular on HF), or live search results. */
@@ -814,14 +816,14 @@ export function ExploreView({
       return <ExploreIdle withPicks={picks.length > 0} />
     }
     return (
-      <section aria-label="Popular on Hugging Face">
+      <section aria-label={t("Popular on Hugging Face")}>
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 font-heading text-sm font-semibold text-slate-900 dark:text-slate-100">
             <HuggingFaceLogo className="size-4" />
-            Popular on Hugging Face
+            {t("Popular on Hugging Face")}
           </span>
-          <div role="tablist" aria-label="Popular on Hugging Face category" className="flex items-center gap-1">
-            {POPULAR_TABS.map(tab => (
+          <div role="tablist" aria-label={t("Popular on Hugging Face category")} className="flex items-center gap-1">
+            {popularTabs().map(tab => (
               <button
                 key={tab.id}
                 type="button"
@@ -846,7 +848,7 @@ export function ExploreView({
 
         {popular._tag === "Loading" ? (
           <>
-            <SearchStatus>Loading Hugging Face models…</SearchStatus>
+            <SearchStatus>{t("Loading Hugging Face models…")}</SearchStatus>
             <OfferedModelsSkeleton count={4} />
           </>
         ) : popular._tag === "Failed" ? (
@@ -855,23 +857,23 @@ export function ExploreView({
           <>
             {renderRows(popular.rows)}
             {popular.more?._tag === "Loading" ? (
-              <div className="mt-2"><SearchStatus className="mt-4">Loading more models…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+              <div className="mt-2"><SearchStatus className="mt-4">{t("Loading more models…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
             ) : popular.more?._tag === "Checking" ? (
-              <div className="mt-2"><SearchStatus className="mt-3">Checking more models…</SearchStatus></div>
+              <div className="mt-2"><SearchStatus className="mt-3">{t("Checking more models…")}</SearchStatus></div>
             ) : popular.more?._tag === "Auto" || popular.more?._tag === "Manual" ? (
               <div className="mt-3 flex justify-center">
-                <Button variant="ghost" size="sm" onClick={popular.more.onMore}>More models</Button>
+                <Button variant="ghost" size="sm" onClick={popular.more.onMore}>{t("More models")}</Button>
               </div>
             ) : null}
           </>
         ) : popular.checking ? (
           <>
-            <SearchStatus>Checking Hugging Face models…</SearchStatus>
+            <SearchStatus>{t("Checking Hugging Face models…")}</SearchStatus>
             <OfferedModelsSkeleton count={3} />
           </>
         ) : (
           <p className="text-[13px] text-slate-500">
-            No runnable models found in this category right now. Try searching Hugging Face above.
+            {t("No runnable models found in this category right now. Try searching Hugging Face above.")}
           </p>
         )}
       </section>
@@ -910,7 +912,7 @@ export function ExploreView({
     )}
     {results._tag === "Searching" && <>
       {searchPickCards && <div className="mb-4">{searchPickCards}</div>}
-      <SearchStatus>Searching Hugging Face…</SearchStatus>
+      <SearchStatus>{t("Searching Hugging Face…")}</SearchStatus>
       <OfferedModelsSkeleton count={searchPickCards ? 2 : 3} />
     </>}
     {results._tag === "Failed" && <>
@@ -921,25 +923,25 @@ export function ExploreView({
       {searchPickCards && <div className={results.rows.length > 0 ? "mb-2" : "mb-4"}>{searchPickCards}</div>}
       {results.rows.length > 0 ? <>
         {renderRows(results.rows)}
-        {results.more?._tag === "Loading" ? <div className="mt-2"><SearchStatus className="mt-4">Loading more results…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
-          : results.more?._tag === "Checking" ? <div className="mt-2"><SearchStatus className="mt-4">Checking more models…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+        {results.more?._tag === "Loading" ? <div className="mt-2"><SearchStatus className="mt-4">{t("Loading more results…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+          : results.more?._tag === "Checking" ? <div className="mt-2"><SearchStatus className="mt-4">{t("Checking more models…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
           : results.more?._tag === "Auto" ? <NextPage onReach={results.more.onMore} />
-          : results.more?._tag === "Manual" ? <div className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>More results</Button></div>
+          : results.more?._tag === "Manual" ? <div className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>{t("More results")}</Button></div>
           : null}
       </> : results.more?._tag === "Loading" || results.more?._tag === "Checking" ? <>
-        <SearchStatus>{searchPickCards ? "Checking Hugging Face models…" : "Checking models…"}</SearchStatus>
+        <SearchStatus>{searchPickCards ? t("Checking Hugging Face models…") : t("Checking models…")}</SearchStatus>
         <OfferedModelsSkeleton count={searchPickCards ? 2 : 3} />
       </> : results.more?._tag === "Manual" ? <div>
         <p className="max-w-lg text-[13px] text-slate-500">
           {searchPickCards
-            ? `No other models in the most downloaded Hugging Face results for “${query.trim()}” run in Magnitude yet.`
-            : `No models in the most downloaded Hugging Face results for “${query.trim()}” run in Magnitude yet. ${runnableSummary(families)}`}
+            ? t("No other models in the most downloaded Hugging Face results for “{query}” run in Magnitude yet.", { query: query.trim() })
+            : `${t("No models in the most downloaded Hugging Face results for “{query}” run in Magnitude yet.", { query: query.trim() })} ${runnableSummary(families)}`}
         </p>
-        <div className="mt-3"><Button variant="outline" size="sm" onClick={results.more.onMore}>Check more results</Button></div>
+        <div className="mt-3"><Button variant="outline" size="sm" onClick={results.more.onMore}>{t("Check more results")}</Button></div>
       </div> : <p className="max-w-lg text-[13px] text-slate-500">
         {searchPickCards
-          ? `No other models on Hugging Face match “${query.trim()}”.`
-          : `No models on Hugging Face that run in Magnitude match “${query.trim()}”. ${runnableSummary(families)}`}
+          ? t("No other models on Hugging Face match “{query}”.", { query: query.trim() })
+          : `${t("No models on Hugging Face that run in Magnitude match “{query}”.", { query: query.trim() })} ${runnableSummary(families)}`}
       </p>}
       {results.unsupported && results.unsupported.length > 0 && (
         <UnsupportedResultsDisclosure items={results.unsupported} />
@@ -954,13 +956,13 @@ export function ExploreView({
         <Input
           value={query}
           onChange={event => selectQuery(event.target.value)}
-          placeholder="Search Hugging Face for any model, quant, or finetune — or paste a link"
+          placeholder={t("Search Hugging Face for any model, quant, or finetune — or paste a link")}
           className="h-11 bg-white pl-10 pr-9 text-sm dark:bg-slate-850"
         />
         {query && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("Clear search")}
             onClick={() => selectQuery("")}
             className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >

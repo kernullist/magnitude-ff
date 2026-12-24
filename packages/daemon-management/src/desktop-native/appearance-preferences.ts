@@ -1,6 +1,6 @@
 import { FileSystem } from "@effect/platform"
 import { GlobalStorage, makeGlobalStorage, makeConfigStorage, MagnitudeConfigSchema, readStructuredFile } from "@magnitudedev/storage"
-import type { AppearancePreference } from "@magnitudedev/sdk/desktop-host"
+import type { AppearancePreference, LanguagePreference } from "@magnitudedev/sdk/desktop-host"
 import { Context, Effect, Option, Schema } from "effect"
 
 export class AppearancePreferencesFailed extends Schema.TaggedError<AppearancePreferencesFailed>()("AppearancePreferencesFailed", {
@@ -11,6 +11,33 @@ export interface AppearancePreferences {
   readonly read: Effect.Effect<AppearancePreference, AppearancePreferencesFailed>
   readonly write: (preference: AppearancePreference) => Effect.Effect<void, AppearancePreferencesFailed>
 }
+export class LanguagePreferencesFailed extends Schema.TaggedError<LanguagePreferencesFailed>()("LanguagePreferencesFailed", {
+  message: Schema.String,
+}) {}
+
+export interface LanguagePreferences {
+  readonly read: Effect.Effect<LanguagePreference, LanguagePreferencesFailed>
+  readonly write: (preference: LanguagePreference) => Effect.Effect<void, LanguagePreferencesFailed>
+}
+
+export const makeLanguagePreferences = (clientDataDirectory: string) => Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const storage = makeGlobalStorage({ root: clientDataDirectory })
+  const config = yield* makeConfigStorage().pipe(Effect.provideService(GlobalStorage, storage))
+  return {
+    read: readStructuredFile(storage.paths.configFile, MagnitudeConfigSchema.pick("language")).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.flatMap(result => result._tag === "Invalid" ? Effect.fail(result.error)
+        : Effect.succeed(result._tag === "Missing" ? "system" as const : Option.getOrElse(result.value.language, () => "system" as const))),
+      Effect.mapError(() => new LanguagePreferencesFailed({ message: "The saved language could not be read. Using the system's language." })),
+    ),
+    write: preference => config.update(current => ({ ...current, language: Option.some(preference) })).pipe(
+      Effect.asVoid,
+      Effect.mapError(() => new LanguagePreferencesFailed({ message: "The language could not be saved. Check access to the Magnitude configuration and try again." })),
+    ),
+  } satisfies LanguagePreferences
+})
+
 export const AppearancePreferences = Context.GenericTag<AppearancePreferences>("desktop/AppearancePreferences")
 
 export const makeAppearancePreferences = (clientDataDirectory: string) => Effect.gen(function* () {

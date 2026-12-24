@@ -11,6 +11,7 @@ import {
   type MachineMeasurement,
   type SpeculativeMethod,
 } from "@magnitudedev/sdk"
+import { formattingLocale, t } from "../i18n"
 import { formatContext, formatMemorySize } from "./format-bytes"
 import { localModelSpeculativeMethodLabel } from "./model-presentation"
 
@@ -77,7 +78,7 @@ const modelSpeculationValue = (model: LocalModel): number => {
 }
 
 const fidelityLabel = (rank: number): string =>
-  rank >= 70 ? "Very high" : rank >= 45 ? "High" : rank >= 30 ? "Medium" : "Reduced"
+  rank >= 70 ? t("Very high") : rank >= 45 ? t("High@@fidelity") : rank >= 30 ? t("Medium@@fidelity") : t("Reduced")
 
 const shortVariantLabel = (label: string): string =>
   label.match(/\b(?:IQ|Q)\d+(?:\.\d+)?\b/i)?.[0] ?? label.split(/[ _-]/, 1)[0] ?? label
@@ -101,15 +102,12 @@ const fidelityRank = (model: LocalModel): Option.Option<number> =>
 
 const memoryFitLabel = (assessment: ModelAssessment): string => {
   const use = memoryUseRatio(assessment)
-  if (use <= 0.2) return "Spacious"
-  if (use <= 0.4) return "Roomy"
-  if (use <= 0.6) return "Comfortable"
-  if (use <= 0.8) return "Snug"
-  return "Tight"
+  if (use <= 0.2) return t("Spacious")
+  if (use <= 0.4) return t("Roomy")
+  if (use <= 0.6) return t("Comfortable")
+  if (use <= 0.8) return t("Snug")
+  return t("Tight")
 }
-
-/** How to read an estimated speed: arithmetic over this machine's measurements, not a benchmark. */
-export const localModelSpeedNote = "Rough estimate. Does not account for speculative decoding."
 
 /** The context depths an estimated speed's range is shown at, capped at the model's context length. */
 export const localModelSpeedRangeContexts = [25_000, 75_000] as const
@@ -117,8 +115,8 @@ export const localModelSpeedRangeContexts = [25_000, 75_000] as const
 const thousands = (tokens: number): string => `${tokens / 1_000}K`
 
 /** The explanation behind an estimated speed's info icon. */
-export const localModelSpeedTooltip =
-  `Decode speed with ${localModelSpeedRangeContexts.map(thousands).join("–")} tokens of context; short conversations decode faster. Estimated from measurements of your machine running Magnitude's own kernels. Actual performance will differ. Does not include speculative decoding.`
+export const localModelSpeedTooltip = (): string =>
+  t("Decode speed with {contexts} tokens of context; short conversations decode faster. Estimated from measurements of your machine running Magnitude's own kernels. Actual performance will differ. Does not include speculative decoding.", { contexts: localModelSpeedRangeContexts.map(thousands).join("–") })
 
 /** The estimate whose context depth is nearest `contextTokens`. */
 const nearestSample = (
@@ -131,11 +129,11 @@ const nearestSample = (
 
 const measurementLabel = (measurement: MachineMeasurement): string =>
   measurement._tag === "Failed"
-    ? `Measuring this machine failed; retrying at ${new Date(measurement.retryAt).toLocaleTimeString([], {
+    ? t("Measuring this machine failed; retrying at {time}", { time: new Date(measurement.retryAt).toLocaleTimeString(formattingLocale(), {
         hour: "numeric",
         minute: "2-digit",
-      })}`
-    : "Measuring this machine…"
+      }) })
+    : t("Measuring this machine…")
 
 /** A fit's speed, resident or streamed, as offered. */
 export const performanceRangeSpeedLabel = (
@@ -144,7 +142,7 @@ export const performanceRangeSpeedLabel = (
 ): string => {
   switch (performance._tag) {
     case "Pending": return measurementLabel(performance.measurement)
-    case "Unavailable": return "Speed unavailable"
+    case "Unavailable": return t("Speed unavailable")
     case "Estimated": {
       const speeds = localModelSpeedRangeContexts
         .map((contextTokens) => nearestSample(performance.samples, Math.min(contextTokens, contextLength)))
@@ -174,41 +172,41 @@ export const localModelRadarAxes = (
 
   const assessment = serving.assessment
   const performance = assessment.residency.performance
-  const speculation = Option.getOrElse(localModelSpeculativeMethodLabel(model), () => "None")
+  const speculation = Option.getOrElse(localModelSpeculativeMethodLabel(model), () => t("None@@speculation"))
   const variant = String(model.presentation.variantLabel)
   const fidelity = fidelityRank(model)
   const intelligence = localModelIntelligence(model)
   const axes: LocalModelRadarAxes = [
     {
       value: Option.map(intelligence, (score) => clamp01(score / 100)),
-      label: "INTELLIGENCE",
+      label: t("INTELLIGENCE"),
       detail: Option.match(intelligence, {
-        onNone: () => "Not rated",
+        onNone: () => t("Not rated"),
         onSome: (score) => `${score}%`,
       }),
     },
     {
       value: Option.map(localModelEstimatedTokensPerSecond(model), normalizeLocalModelRadarSpeed),
-      label: "SPEED",
+      label: t("SPEED"),
       detail: performanceRangeSpeedLabel(performance, assessment.served.contextLength),
     },
     {
       value: Option.some(modelSpeculationValue(model)),
-      label: "SPECULATION",
+      label: t("SPECULATION"),
       detail: speculation,
     },
     {
       value: Option.some(1 - memoryUseRatio(assessment)),
-      label: "FIT",
+      label: t("FIT"),
       detail: `${memoryFitLabel(assessment)} (${formatMemorySize(
         assessment.memory.totalRequiredBytes
       )})`,
     },
     {
       value: Option.map(fidelity, (rank) => clamp01(rank / 100)),
-      label: "FIDELITY",
+      label: t("FIDELITY"),
       detail: Option.match(fidelity, {
-        onNone: () => `Not rated (${variant})`,
+        onNone: () => t("Not rated ({variant})", { variant }),
         onSome: (rank) => `${fidelityLabel(rank)} (${shortVariantLabel(variant)})`,
       }),
     },
@@ -250,9 +248,9 @@ export interface LocalModelMemoryPart {
 
 /** What a fitting model's memory holds, in order: weights, context at the length it is served at, and overhead. */
 export const localModelMemoryParts = (assessment: Extract<ModelAssessment, { readonly _tag: "Fits" }>): readonly [LocalModelMemoryPart, LocalModelMemoryPart, LocalModelMemoryPart] => [
-  { label: "Weights", bytes: assessment.memory.breakdown.weightsBytes },
-  { label: `${formatContext(assessment.served.contextLength)} context`, bytes: assessment.memory.breakdown.contextBytes },
-  { label: "Overhead", bytes: assessment.memory.breakdown.overheadBytes },
+  { label: t("Weights"), bytes: assessment.memory.breakdown.weightsBytes },
+  { label: t("{length} context", { length: formatContext(assessment.served.contextLength) }), bytes: assessment.memory.breakdown.contextBytes },
+  { label: t("Overhead"), bytes: assessment.memory.breakdown.overheadBytes },
 ]
 
 /** The full context a fitting model is served below, which this computer has no memory for. */
@@ -261,5 +259,5 @@ export const localModelUnservedContext = (
   contextChoice?: LocalModel["contextChoice"],
 ): Option.Option<string> =>
   contextChoice?._tag !== "Fixed" && assessment.served.contextLength < assessment.profile.contextLength
-    ? Option.some(`full ${formatContext(assessment.profile.contextLength)} doesn’t fit`)
+    ? Option.some(t("full {length} doesn’t fit", { length: formatContext(assessment.profile.contextLength) }))
     : Option.none()

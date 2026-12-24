@@ -3,7 +3,10 @@ import { ArrowUpRightIcon, CaretDownIcon, PlugsIcon } from "@phosphor-icons/reac
 import { CopyCommand } from "./copy-command"
 import { pageLayout } from "./page-layout"
 import { exampleRequest } from "./example-request"
+import { t } from "@magnitudedev/client-common"
+import { rich } from "../lib/rich"
 
+const anthropicPath = "/inference/anthropic"
 const docs = "https://docs.magnitude.dev"
 const inlineLink = "inline-flex items-center gap-0.5 font-medium text-slate-700 hover:underline dark:text-slate-300"
 
@@ -22,26 +25,27 @@ export function OtherApps({ origin, model, platform, remote = false, networkAcce
 }) {
   const [showExample, setShowExample] = useState(false)
   const baseUrl = `${origin}/inference/v1`
-  return <section aria-label="Other apps and agents">
-    <h2 className={pageLayout.harnessHeading}>Other apps and agents</h2>
+  const settings = <button type="button" onClick={onOpenSettings} className={`${inlineLink} cursor-pointer`}>{t("Settings")}</button>
+  return <section aria-label={t("Other apps and agents")}>
+    <h2 className={pageLayout.harnessHeading}>{t("Other apps and agents")}</h2>
     <article className={`${pageLayout.harnessGrid} ${pageLayout.harnessCard}`}>
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-slate-800 dark:text-blue-400"><PlugsIcon aria-hidden="true" className="size-4" /></span>
         <div className="min-w-0">
-          <h3 className="text-sm font-medium">OpenAI-compatible API</h3>
-          <p className="mt-0.5 text-xs text-slate-500">{remote ? "Served by the computer running Magnitude. Apps and agents on this device can use it." : "Served on your computer. Any app or agent can use it."} <DocsLink path="/integrations/other-agents">Learn more</DocsLink></p>
+          <h3 className="text-sm font-medium">{t("OpenAI-compatible API")}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">{remote ? t("Served by the computer running Magnitude. Apps and agents on this device can use it.") : t("Served on your computer. Any app or agent can use it.")} <DocsLink path="/integrations/other-agents">{t("Learn more")}</DocsLink></p>
         </div>
       </div>
       <div className="mt-3 pl-11">
-        <div className="mb-2 flex items-baseline justify-between gap-4 text-xs text-slate-500"><span className="font-medium text-slate-700 dark:text-slate-300">Base URL</span><span>{remote ? "Send the Network access key" : "Any API key works"}</span></div>
-        <CopyCommand command={baseUrl} label="Copy base URL" />
+        <div className="mb-2 flex items-baseline justify-between gap-4 text-xs text-slate-500"><span className="font-medium text-slate-700 dark:text-slate-300">{t("Base URL")}</span><span>{remote ? t("Send the Network access key") : t("Any API key works")}</span></div>
+        <CopyCommand command={baseUrl} label={t("Copy base URL")} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500">
-          <p>Anthropic-compatible apps use <code>/inference/anthropic</code> instead.</p>
-          <button type="button" aria-expanded={showExample} aria-controls="other-apps-example" onClick={() => setShowExample(value => !value)} className="inline-flex cursor-pointer items-center gap-1 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">Example request<CaretDownIcon aria-hidden="true" className={`size-3.5 transition-transform ${showExample ? "rotate-180" : ""}`} /></button>
+          <p>{rich("Anthropic-compatible apps use {path} instead.", { path: <code>{anthropicPath}</code> })}</p>
+          <button type="button" aria-expanded={showExample} aria-controls="other-apps-example" onClick={() => setShowExample(value => !value)} className="inline-flex cursor-pointer items-center gap-1 font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">{t("Example request")}<CaretDownIcon aria-hidden="true" className={`size-3.5 transition-transform ${showExample ? "rotate-180" : ""}`} /></button>
         </div>
-        {showExample && <div id="other-apps-example" className="mt-3"><CopyCommand multiline command={exampleRequest(baseUrl, model ?? "MODEL_ID", platform, remote)} label="Copy example request" /></div>}
+        {showExample && <div id="other-apps-example" className="mt-3"><CopyCommand multiline command={exampleRequest(baseUrl, model ?? "MODEL_ID", platform, remote)} label={t("Copy example request")} /></div>}
       </div>
-      <p className="mt-3 pl-11 text-xs text-slate-500">{remote ? "Copy the key from Network access in " : networkAccess ? "Other devices use the address and API key under Network access in " : "To use it from another device, turn on network access in "}<button type="button" onClick={onOpenSettings} className={`${inlineLink} cursor-pointer`}>Settings</button>.</p>
+      <p className="mt-3 pl-11 text-xs text-slate-500">{remote ? rich("Copy the key from Network access in {settings}.", { settings }) : networkAccess ? rich("Other devices use the address and API key under Network access in {settings}.", { settings }) : rich("To use it from another device, turn on network access in {settings}.", { settings })}</p>
     </article>
   </section>
 }

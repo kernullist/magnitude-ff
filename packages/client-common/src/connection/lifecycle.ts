@@ -9,6 +9,7 @@ import {
 } from "@magnitudedev/sdk";
 import { FSM } from "@magnitudedev/utils";
 import { Effect, Option, Schema, Stream } from "effect";
+import { t } from "../i18n";
 import { formatConnectionError, type ConnectionError } from "@magnitudedev/sdk";
 
 export { ServiceStartingPhaseSchema } from "@magnitudedev/sdk";
@@ -219,7 +220,7 @@ const failureStage = (state: LifecycleModel): ServiceFailureStage => {
 
 const nonEmptyFailureMessage = (error: ConnectionError): string => {
   const message = formatConnectionError(error).trim();
-  return message.length > 0 ? message : "Magnitude is unavailable";
+  return message.length > 0 ? message : t("Magnitude is unavailable");
 };
 
 /** Pure projection: timestamps come from the presenter, never from the reducer. */

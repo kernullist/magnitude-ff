@@ -12,6 +12,7 @@ import {
 } from "@magnitudedev/sdk"
 import {
   formatStorageSize,
+  t,
   type PendingUpload,
   type PreparingUpload,
   type UploadKind,
@@ -95,7 +96,7 @@ export const fileToUpload = async (
       : { type: "raw_image_file", data, filename: file.name, mediaType, width, height }
     return {
       key,
-      name: pasted ? "Pasted image" : file.name,
+      name: pasted ? t("Pasted image") : file.name,
       upload,
       previewUrl: Option.some(previewUrl),
     }
@@ -140,7 +141,7 @@ export const stageChatFiles = async (
   for (const file of list) {
     const kind = classifyFile(file)
     const problem = uploadProblem([...callbacks.uploads(), ...callbacks.preparingList()], {
-      name: callbacks.pasted ? "The pasted image" : file.name,
+      name: callbacks.pasted ? t("The pasted image") : file.name,
       size: file.size,
       kind,
     })
@@ -150,7 +151,7 @@ export const stageChatFiles = async (
     }
     const entry: PreparingUpload = {
       key: uploadKey(file),
-      name: callbacks.pasted && kind === "image" ? "Pasted image" : file.name,
+      name: callbacks.pasted && kind === "image" ? t("Pasted image") : file.name,
       size: file.size,
       kind,
     }
@@ -160,7 +161,7 @@ export const stageChatFiles = async (
   for (const { file, entry } of queued) {
     try {
       const upload = await fileToUpload(file, callbacks.pasted, entry.key).catch(() => undefined)
-      if (upload === undefined) callbacks.notice(`${file.name} could not be read.`)
+      if (upload === undefined) callbacks.notice(t("{name} could not be read.", { name: file.name }))
       else callbacks.add([upload])
     } finally {
       callbacks.finishPreparing(entry.key)
@@ -203,11 +204,11 @@ export function AddAttachmentMenu({
       <input ref={docInput} type="file" multiple accept={DOCUMENT_ACCEPT} hidden onChange={handleChange} />
       <Popover.Root open={open} onOpenChange={setOpen}>
         <ActionTooltip
-          label="Add images or files"
+          label={t("Add images or files")}
           trigger={
             <Popover.Trigger
               type="button"
-              aria-label="Add images or files"
+              aria-label={t("Add images or files")}
               disabled={disabled}
               className="chat-composer-icon"
             >
@@ -228,7 +229,7 @@ export function AddAttachmentMenu({
                 >
                   <span className="chat-popover-row">
                     <ImageIcon className="size-4 shrink-0" />
-                    Add images
+                    {t("Add images")}
                   </span>
                 </button>
                 <button
@@ -240,7 +241,7 @@ export function AddAttachmentMenu({
                 >
                   <span className="chat-popover-row">
                     <FileTextIcon className="size-4 shrink-0" />
-                    Add PDF or text file
+                    {t("Add PDF or text file")}
                   </span>
                 </button>
               </div>
@@ -264,7 +265,7 @@ export function ComposerUploadChips({
 }) {
   if (uploads.length === 0 && preparing.length === 0) return null
   return (
-    <div className="mb-2 flex flex-wrap gap-1.5" aria-label="Attached files">
+    <div className="mb-2 flex flex-wrap gap-1.5" aria-label={t("Attached files")}>
       {uploads.map((upload) => {
         const isPdf = upload.upload.type === "raw_file" || upload.name.toLowerCase().endsWith(".pdf")
         return (
@@ -283,7 +284,7 @@ export function ComposerUploadChips({
             </span>
             <button
               type="button"
-              aria-label={`Remove ${upload.name}`}
+              aria-label={t("Remove {name}", { name: upload.name })}
               className="chat-chip-remove"
               onClick={() => onRemove(upload)}
             >
@@ -337,7 +338,7 @@ function ImageAttachmentThumb({
     <button
       type="button"
       onClick={() => onOpen(src)}
-      aria-label={`View image ${image.name}`}
+      aria-label={t("View image {name}", { name: image.name })}
       className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-blue-500 dark:border-slate-700 dark:bg-slate-850"
     >
       <img
@@ -365,10 +366,11 @@ function TextPreviewDialog({
     client.Chat.ReadChatAttachment({ chatId, attachmentId: attachment.id }),
   ).result
   const text = Result.isSuccess(loaded) ? Option.getOrUndefined(loaded.value.text) : undefined
+  const truncated = attachment.truncated ? ` · ${t("Truncated")}` : ""
   const subtitle =
     attachment._tag === "file" && Option.isSome(attachment.pageCount)
-      ? `${attachment.pageCount.value} ${attachment.pageCount.value === 1 ? "page" : "pages"} · ${formatStorageSize(attachment.bytes)}${attachment.truncated ? " · Truncated" : ""}`
-      : `${formatStorageSize(attachment.bytes)}${attachment.truncated ? " · Truncated" : ""}`
+      ? `${attachment.pageCount.value === 1 ? t("1 page") : t("{count} pages", { count: attachment.pageCount.value })} · ${formatStorageSize(attachment.bytes)}${truncated}`
+      : `${formatStorageSize(attachment.bytes)}${truncated}`
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -379,9 +381,9 @@ function TextPreviewDialog({
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-750 dark:bg-slate-900">
           {Result.isInitial(loaded) ? (
-            <p className="text-xs text-slate-500">Loading attachment…</p>
+            <p className="text-xs text-slate-500">{t("Loading attachment…")}</p>
           ) : Result.isFailure(loaded) || text === undefined ? (
-            <p className="text-xs text-red-600 dark:text-red-400">Could not load this attachment.</p>
+            <p className="text-xs text-red-600 dark:text-red-400">{t("Could not load this attachment.")}</p>
           ) : (
             <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-slate-800 dark:text-slate-200">
               {text}
@@ -390,7 +392,7 @@ function TextPreviewDialog({
         </div>
         {text !== undefined && text.length > 0 && (
           <div className="flex justify-end">
-            <CopyText text={text} label="Copy attachment text" notify={notify} />
+            <CopyText text={text} label={t("Copy attachment text")} notify={notify} />
           </div>
         )}
       </DialogContent>
@@ -438,7 +440,7 @@ export function MessageAttachments({
             const isPdf = item._tag === "file" && item.mediaType === "application/pdf"
             const meta =
               item._tag === "file" && Option.isSome(item.pageCount)
-                ? `${item.pageCount.value}p`
+                ? t("{count}p", { count: item.pageCount.value })
                 : formatStorageSize(item.bytes)
             return (
               <span key={item.id as AttachmentId} className="chat-chip">
@@ -446,7 +448,7 @@ export function MessageAttachments({
                   type="button"
                   className="chat-chip-open"
                   onClick={() => setPreviewDoc(item)}
-                  aria-label={`Preview ${item.name}`}
+                  aria-label={t("Preview {name}", { name: item.name })}
                 >
                   {isPdf ? (
                     <FilePdfIcon aria-hidden="true" className="size-3.5 shrink-0" />

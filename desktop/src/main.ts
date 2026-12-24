@@ -17,13 +17,13 @@ import { PreparedUpdateInstaller, reconcilePreparedUpdate, recordStartupFailure,
 import { isNewerVersion } from "@magnitudedev/release"
 import { LINUX_DESKTOP_EXECUTABLE_PATH } from "@magnitudedev/release/executables"
 import { ReleaseTarget, UpdateClientMetadata } from "@magnitudedev/release/hosted-update"
-import { makeAppearancePreferences, makeUpdatePreferences, UpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
+import { makeAppearancePreferences, makeLanguagePreferences, makeUpdatePreferences, UpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
 import { readUpdateConfiguration, isUpdateAcceptanceBuild } from "./update-config"
 import { NativeTrayFactory, NativeTrayFailed, TrayOwner, TrayOwnerLive, type TrayMenu } from "./tray-owner"
 import { CommandExecutor, FetchHttpClient } from "@effect/platform"
 import { NodeContext } from "@effect/platform-node"
 import { NodeSqliteDriverLayer } from "@magnitudedev/storage/sqlite/node"
-import { slate } from "@magnitudedev/client-common"
+import { getLanguagePreference, setLanguagePreference, setSystemLanguage, slate, t } from "@magnitudedev/client-common"
 import { DESKTOP_APP_ORIGIN, handleAppProtocol, resolveRendererDir } from "./app-protocol"
 import { developmentRelaunchExitCode, rendererServedByDevServer } from "./development-relaunch"
 import { relaunchLinuxPackage } from "./linux-relaunch"
@@ -47,7 +47,7 @@ import {
 import { ProcessGroupController } from "@magnitudedev/utils/process-groups"
 import { ProcessGroupControllerLive } from "@magnitudedev/utils/process-groups/native"
 import { nativeWindowsPrivatePipesLayer, WindowsPipeName } from "@magnitudedev/utils/windows-native"
-import { type ApplicationSnapshot, type OwnedServiceState } from "@magnitudedev/sdk/desktop-host"
+import { type ApplicationSnapshot, type LanguagePreference, type OwnedServiceState } from "@magnitudedev/sdk/desktop-host"
 import { HostError, InferenceHostRpcs, ModelTrayPresentation, type HostNotice, type Page } from "./desktop-rpc"
 import type { QuitFailureDecision } from "@magnitudedev/client-common/application/contracts"
 import { makeElectronRpcServerLayer } from "./electron-rpc"
@@ -101,6 +101,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   }
   const stateDir = yield* applicationStateDirectory({ platform: process.platform, dataDirectory: dataDir, override: Option.fromNullable(stateOverride) })
   yield* Effect.promise(() => app.whenReady())
+  setSystemLanguage(app.getLocale())
   yield* Effect.sync(() => handleAppProtocol(resolveRendererDir(here)))
   const owner = yield* acquireApplicationOwner(stateDir, { _tag: "Desktop", intent: background ? "EnsureRunning" : "ShowWindow" })
   if (owner._tag === "Forwarded") { exiting = true; app.quit(); return }
@@ -130,6 +131,9 @@ const program = Effect.scoped(Effect.gen(function* () {
   const initialAppearance = yield* appearance.read.pipe(Effect.catchAll(error =>
     Effect.logWarning(error.message).pipe(Effect.as("system" as const))))
   nativeTheme.themeSource = initialAppearance
+  const language = yield* makeLanguagePreferences(dataDir).pipe(Effect.provide(NodeContext.layer))
+  setLanguagePreference(yield* language.read.pipe(Effect.catchAll(error =>
+    Effect.logWarning(error.message).pipe(Effect.as("system" as const)))))
   // A system shutdown can end our process before asynchronous cleanup finishes.
   // Never veto it; native lifetime containment remains the hard fallback.
   if (process.platform !== "win32") {
@@ -144,7 +148,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   const quit = yield* Queue.sliding<"Quit" | "RestartUpdate" | "Relaunch">(1)
   const state = yield* Ref.make<OwnedServiceState | null>(null)
   const unavailableModel = (label: string): typeof ModelTrayPresentation.Type => ({ label, status: Option.none(), canStop: false })
-  const model = yield* Ref.make(unavailableModel("Model status unavailable"))
+  const model = yield* Ref.make(unavailableModel(t("Model status unavailable")))
   const runtime = yield* Effect.runtime<never>()
   const run = (effect: Effect.Effect<unknown>) => { Runtime.runFork(runtime)(effect) }
   requestQuit = () => run(Queue.offer(quit, "Quit"))
@@ -324,6 +328,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     }) })),
   ) })
   let window: BrowserWindow | undefined
+  let refreshApplicationMenu = () => {}
   const windowShown = () => window !== undefined && !window.isDestroyed() && window.isVisible()
   /** Errors raised while the window is shown appear in the app; native dialogs only when there is no window. */
   const showNotice = (notice: HostNotice) => windowShown()
@@ -390,6 +395,12 @@ const program = Effect.scoped(Effect.gen(function* () {
     if (Option.isSome(statusRow) && Option.isSome(presentation.status)) statusRow.value.present(presentation.status.value)
   })
   yield* refreshTray
+  const showLanguage = (preference: LanguagePreference) => Effect.suspend(() => {
+    if (preference === getLanguagePreference()) return Effect.void
+    setLanguagePreference(preference)
+    refreshApplicationMenu()
+    return refreshTray
+  })
   yield* updates.changes.pipe(Stream.map(value => (value.transfer._tag === "Ready" || value.transfer._tag === "InstallationFailed")), Stream.changes,
     Stream.runForEach(() => refreshTray), Effect.forkScoped)
   if (process.platform === "linux") {
@@ -513,6 +524,10 @@ const program = Effect.scoped(Effect.gen(function* () {
       Effect.sync(() => { nativeTheme.themeSource = preference }))),
     SetAppearance: ({ preference }) => preferenceWrites.withPermits(1)(appearance.write(preference)).pipe(Effect.tapError(Effect.logError), Effect.mapError(connectionError),
       Effect.tap(() => Effect.sync(() => { nativeTheme.themeSource = preference })), Effect.as({})),
+    // What the window is told is what the tray and menus show too, the system's language when it couldn't be read.
+    GetLanguage: () => language.read.pipe(Effect.tapError(() => showLanguage("system")), Effect.tap(showLanguage), Effect.mapError(connectionError)),
+    SetLanguage: ({ preference }) => preferenceWrites.withPermits(1)(language.write(preference)).pipe(Effect.tapError(Effect.logError), Effect.mapError(connectionError),
+      Effect.zipRight(showLanguage(preference)), Effect.as({})),
     Retry: () => service.retry.pipe(Effect.as({})),
     ResolveQuitFailure: ({ decision }) => Ref.getAndSet(pendingQuitDecision, Option.none()).pipe(
       Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: pending => Deferred.succeed(pending, decision) })), Effect.as({})),
@@ -564,11 +579,11 @@ const program = Effect.scoped(Effect.gen(function* () {
         exitCode: details.exitCode,
       }))
       if (!isCurrentWindow()) return
-      yield* Ref.set(model, unavailableModel("Model status unavailable"))
+      yield* Ref.set(model, unavailableModel(t("Model status unavailable")))
       const current = yield* Ref.get(state)
       if (exiting || current?._tag === "Stopping" || current?._tag === "Stopped") return
       const retry = yield* rendererRecovery.crashed
-      if (!retry) yield* Ref.set(model, unavailableModel("Window unavailable · Open Magnitude to retry"))
+      if (!retry) yield* Ref.set(model, unavailableModel(t("Window unavailable · Open Magnitude to retry")))
       yield* refreshTray
       if (retry) yield* loadRenderer(value)
     })))
@@ -582,7 +597,7 @@ const program = Effect.scoped(Effect.gen(function* () {
         }))
         if (!isCurrentWindow()) return
         yield* rendererRecovery.loadFailed
-        yield* Ref.set(model, unavailableModel("Window unavailable · Open Magnitude to retry"))
+        yield* Ref.set(model, unavailableModel(t("Window unavailable · Open Magnitude to retry")))
         yield* refreshTray
       }))
     })
@@ -605,7 +620,7 @@ const program = Effect.scoped(Effect.gen(function* () {
           return Effect.logWarning("Could not open link", String(error.cause)).pipe(
             Effect.annotateLogs({ origin: link?.origin === "null" ? link.protocol : link?.origin }))
         }),
-        Effect.catchAll(() => showNotice({ title: "Could not open the link", description: "Open your browser and try the link again." })),
+        Effect.catchAll(() => showNotice({ title: t("Could not open the link"), description: t("Open your browser and try the link again.") })),
       ))
       return { action: "deny" }
     })
@@ -642,15 +657,16 @@ const program = Effect.scoped(Effect.gen(function* () {
     ) : undefined
   const cliResult = <A, E>(operation: Effect.Effect<A, E>) => operation.pipe(
     Effect.tapError(Effect.logError),
-    Effect.catchAll(() => showNotice({ title: "Couldn’t install the command-line tool", description: "Magnitude couldn’t register its terminal command. Check that your application is installed in a writable location." })),
+    Effect.catchAll(() => showNotice({ title: t("Couldn’t install the command-line tool"), description: t("Magnitude couldn’t register its terminal command. Check that your application is installed in a writable location.") })),
   )
-  Menu.setApplicationMenu(Menu.buildFromTemplate(buildApplicationMenu(process.platform, {
+  refreshApplicationMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate(buildApplicationMenu(process.platform, {
     open: page => run(show(page)), quit: requestQuit,
     ...(cliLink ? { commandLine: {
       install: () => run(cliResult(Fiber.join(cliLink).pipe(Effect.flatMap(link => link.install)))),
       remove: () => run(cliResult(Fiber.join(cliLink).pipe(Effect.flatMap(link => link.remove)))),
     } } : {}),
   })))
+  refreshApplicationMenu()
   yield* loadRenderer()
   // Initial activation belongs to launch intent. Subsequent Dock activation is an explicit Open.
   const activate = () => run(show())
@@ -732,7 +748,7 @@ Effect.runPromiseExit(program.pipe(
       void Effect.runPromiseExit(install).then(result => {
         if (Exit.isFailure(result)) {
           console.error(Cause.pretty(result.cause))
-          if (reopenAfterUpdate) dialog.showErrorBox("Magnitude could not install the update", "The update remains pending. Open Magnitude and try again.")
+          if (reopenAfterUpdate) dialog.showErrorBox(t("Magnitude could not install the update"), t("The update remains pending. Open Magnitude and try again."))
         }
         app.quit()
       })
@@ -744,9 +760,11 @@ Effect.runPromiseExit(program.pipe(
     const message = Cause.pretty(cause)
     console.error(message)
     if (!canPresentErrors) { exiting = true; app.exit(1); return }
-    const detail = startupFailureDetail(cause, process.platform === "darwin" && app.isPackaged && runsFromDiskImage(app.getPath("exe")))
     void app.whenReady().then(() => {
-      if (!background && !systemShutdownRequested) dialog.showErrorBox("Magnitude couldn’t continue", detail)
+      // Startup may have failed before it learned the language.
+      setSystemLanguage(app.getLocale())
+      const detail = startupFailureDetail(cause, process.platform === "darwin" && app.isPackaged && runsFromDiskImage(app.getPath("exe")))
+      if (!background && !systemShutdownRequested) dialog.showErrorBox(t("Magnitude couldn’t continue"), detail)
       exiting = true
       app.exit(1)
     })

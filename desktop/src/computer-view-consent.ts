@@ -1,21 +1,22 @@
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron"
 import { Effect } from "effect"
 import type { OwnerReply } from "@magnitudedev/acn-protocol"
+import { t } from "@magnitudedev/client-common/i18n"
 
 /** What the person at this computer is asked. Refusing is the default, and what closing the question means. */
-export const computerViewQuestion: MessageBoxOptions = {
+export const computerViewQuestion = (): MessageBoxOptions => ({
   type: "question",
   title: "Magnitude",
-  message: "Let this response look at your open windows?",
+  message: t("Let this response look at your open windows?"),
   detail: [
-    "The model can list your open windows and read the text in them, web pages and terminals included, for this one response. It cannot click, type or change anything.",
-    "Password managers and password fields are left out, but close anything else you want to keep private. What it reads stays on this computer and is not saved, but its answer may repeat it in this chat.",
+    t("The model can list your open windows and read the text in them, web pages and terminals included, for this one response. It cannot click, type or change anything."),
+    t("Password managers and password fields are left out, but close anything else you want to keep private. What it reads stays on this computer and is not saved, but its answer may repeat it in this chat."),
   ].join("\n\n"),
-  buttons: ["Don’t allow", "Allow"],
+  buttons: [t("Don’t allow"), t("Allow")],
   defaultId: 0,
   cancelId: 0,
   noLink: true,
-}
+})
 const ALLOW = 1
 
 export interface ComputerViewConsent {
@@ -34,7 +35,7 @@ export const makeComputerViewConsent = (
     ask: (requestId) => Effect.suspend(() => {
       const closing = new AbortController()
       open.set(requestId, closing)
-      return Effect.tryPromise(() => show({ ...computerViewQuestion, signal: closing.signal })).pipe(
+      return Effect.tryPromise(() => show({ ...computerViewQuestion(), signal: closing.signal })).pipe(
         Effect.map(({ response }): OwnerReply => response === ALLOW && !closing.signal.aborted ? { _tag: "Done" } : { _tag: "Declined" }),
         Effect.catchAll(() => Effect.succeed<OwnerReply>({ _tag: "Failed", message: "Magnitude couldn’t ask for permission." })),
         // The service that asked is gone, so nobody is left to hear the answer.

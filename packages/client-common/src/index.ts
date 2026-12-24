@@ -11,6 +11,8 @@ export {
 export * from './state/agent-client'
 export * from './state/agent-client-context'
 
+export * from './i18n'
+
 // Utils
 export * from './utils/format-bytes'
 export * from './utils/palette'

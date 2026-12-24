@@ -3,7 +3,7 @@ import { Cause, Option } from "effect"
 import { Result, useAtomValue } from "@effect-atom/atom-react"
 import { CaretDownIcon, CircleNotchIcon, LightningIcon, PlusIcon, WarningIcon, XCircleIcon } from "@phosphor-icons/react"
 import type { DrafterCandidate, DrafterChoice, DrafterReference, DrafterTarget, LocalModel } from "@magnitudedev/sdk"
-import { drafterCandidateDownloadBytes, drafterCandidateSelectable, drafterCandidateWarning, formatStorageSize, preselectedDrafterCandidate, useAgentClient } from "@magnitudedev/client-common"
+import { drafterCandidateDownloadBytes, drafterCandidateSelectable, drafterCandidateWarning, formatStorageSize, preselectedDrafterCandidate, serviceText, useAgentClient, t } from "@magnitudedev/client-common"
 import { cn } from "@/lib/utils"
 import { Button } from "../ui/button"
 import { Input } from "../ui/input"
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog"
 import { candidateErrorNotice } from "../candidate-errors"
 import { Badge, RepositoryLink } from "./parts"
 import { methodName } from "./data"
+import { rich } from "@/lib/rich"
 
 /** The drafter the user picked: the preselected one, none, a listed candidate, or one they entered by reference. */
 export type DrafterSelection =
@@ -44,7 +45,7 @@ export function useDrafters(target: DrafterTarget, selection: DrafterSelection) 
   const candidates = Result.isSuccess(listed) ? listed.value.candidates : null
   const entered: EnteredDrafter = Option.isNone(reference) ? { _tag: "Idle" }
     : Result.isSuccess(checked) && !checked.waiting ? { _tag: "Checked", entered: checked.value.entered }
-    : Result.isFailure(checked) ? { _tag: "Failed", message: Option.match(Cause.failureOption(checked.cause), { onNone: () => "Check the reference, then try again.", onSome: error => candidateErrorNotice(error).description ?? "Check the reference, then try again." }) }
+    : Result.isFailure(checked) ? { _tag: "Failed", message: Option.match(Cause.failureOption(checked.cause), { onNone: () => t("Check the reference, then try again."), onSome: error => candidateErrorNotice(error).description ?? t("Check the reference, then try again.") }) }
     : { _tag: "Checking" }
   const preselected = preselectedDrafterCandidate(candidates ?? [])
   const picked = selection._tag === "Candidate" ? Option.some(selection.candidate)
@@ -76,7 +77,7 @@ const methodOf = (candidate: DrafterCandidate) => Option.match(candidate.method,
 
 /** A drafter in one line's words: its method, and whether it is built in. */
 export const drafterTitle = (candidate: DrafterCandidate) =>
-  candidate.reference._tag === "Embedded" ? `built-in ${methodOf(candidate)}` : `${methodOf(candidate)} drafter`
+  candidate.reference._tag === "Embedded" ? t("built-in {method}", { method: methodOf(candidate) }) : t("{method} drafter", { method: methodOf(candidate) })
 
 function Radio({ checked }: { checked: boolean }) {
   return <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", checked ? "border-blue-600 dark:border-blue-400" : "border-slate-300 dark:border-slate-600")}>
@@ -97,18 +98,18 @@ function CandidateRow({ candidate, checked, recommended, onSelect }: { candidate
       <span className={cn("flex items-center gap-2 font-medium", !usable && "text-slate-500")}>
         <LightningIcon weight="fill" className={cn("size-3.5 shrink-0", usable ? "text-amber-500" : "text-slate-400")} />
         <span className="truncate">{methodOf(candidate)}</span>
-        {recommended && <Badge tone="blue">Recommended</Badge>}
-        {candidate.onThisComputer && candidate.reference._tag !== "Embedded" && <Badge>Downloaded</Badge>}
+        {recommended && <Badge tone="blue">{t("Recommended")}</Badge>}
+        {candidate.onThisComputer && candidate.reference._tag !== "Embedded" && <Badge>{t("Downloaded")}</Badge>}
       </span>
       <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
-        <span>{candidate.label}</span>
+        <span>{serviceText(candidate.label)}</span>
         {candidate.reference._tag === "HuggingFace" && <>·<RepositoryLink repository={candidate.reference.repository}>{candidate.reference.repository}</RepositoryLink></>}
-        {memory > 0 && <>· <span>+{formatStorageSize(memory)} memory</span></>}
+        {memory > 0 && <>· <span>{t("+{size} memory", { size: formatStorageSize(memory) })}</span></>}
       </span>
-      {usable && candidate.lineage === "Fingerprint" && <span className="mt-1 flex items-center gap-1 text-xs text-orange-700 dark:text-orange-300"><WarningIcon className="size-3.5 shrink-0" />Not trained for this model. It may guess right less often.</span>}
+      {usable && candidate.lineage === "Fingerprint" && <span className="mt-1 flex items-center gap-1 text-xs text-orange-700 dark:text-orange-300"><WarningIcon className="size-3.5 shrink-0" />{t("Not trained for this model. It may guess right less often.")}</span>}
       {Option.isSome(rejection) && <span className="mt-1 flex items-center gap-1 text-xs text-red-600 dark:text-red-400"><XCircleIcon className="size-3.5 shrink-0" />{rejection.value}</span>}
     </span>
-    {usable && <span className="shrink-0 text-xs tabular-nums text-slate-500">{download > 0 ? formatStorageSize(download) : "No download"}</span>}
+    {usable && <span className="shrink-0 text-xs tabular-nums text-slate-500">{download > 0 ? formatStorageSize(download) : t("No download")}</span>}
   </button>
 }
 
@@ -117,19 +118,19 @@ function OtherDrafter({ other, check }: { other: EnteredDrafter; check: (referen
   const [open, setOpen] = useState(false)
   const [entry, setEntry] = useState("")
   if (!open) return <button type="button" onClick={() => setOpen(true)}
-    className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"><PlusIcon className="size-3" />Use a different drafter…</button>
+    className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"><PlusIcon className="size-3" />{t("Use a different drafter…")}</button>
   const checking = other._tag === "Checking"
   return <div className="mt-2">
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (entry.trim()) check(entry.trim()) }}>
-      <Input autoFocus aria-label="Different drafter" value={entry} onChange={event => setEntry(event.target.value)} disabled={checking} placeholder="Hugging Face repo or link (owner/repo, owner/repo/file.gguf), or a file path" className="h-8 flex-1 text-xs" />
-      <Button size="sm" type="submit" disabled={checking || entry.trim() === ""}>{checking ? <><CircleNotchIcon className="motion-safe:animate-spin" />Checking…</> : "Check"}</Button>
-      <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>Cancel</Button>
+      <Input autoFocus aria-label={t("Different drafter")} value={entry} onChange={event => setEntry(event.target.value)} disabled={checking} placeholder={t("Hugging Face repo or link (owner/repo, owner/repo/file.gguf), or a file path")} className="h-8 flex-1 text-xs" />
+      <Button size="sm" type="submit" disabled={checking || entry.trim() === ""}>{checking ? <><CircleNotchIcon className="motion-safe:animate-spin" />{t("Checking…")}</> : t("Check")}</Button>
+      <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>{t("Cancel")}</Button>
     </form>
     {other._tag === "Failed"
-      ? <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">{other.message}</p>
+      ? <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">{serviceText(other.message)}</p>
       : other._tag === "Checked" && Option.isNone(other.entered)
-        ? <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">Magnitude couldn't find a drafter there.</p>
-        : <p className="mt-1.5 text-[11px] text-slate-500">Magnitude loads it with this model to check it pairs, and how much memory it adds.</p>}
+        ? <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">{t("Magnitude couldn't find a drafter there.")}</p>
+        : <p className="mt-1.5 text-[11px] text-slate-500">{t("Magnitude loads it with this model to check it pairs, and how much memory it adds.")}</p>}
   </div>
 }
 
@@ -139,18 +140,18 @@ function OtherDrafter({ other, check }: { other: EnteredDrafter; check: (referen
  */
 export function DrafterPicker({ target, selection, onSelect }: { target: DrafterTarget; selection: DrafterSelection; onSelect: (selection: DrafterSelection) => void }) {
   const { candidates, entered, chosen } = useDrafters(target, selection)
-  if (candidates === null) return <p role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />Finding drafters…</p>
+  if (candidates === null) return <p role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />{t("Finding drafters…")}</p>
   const extra = selection._tag === "Candidate" ? [selection.candidate] : entered._tag === "Checked" ? Option.toArray(entered.entered) : []
   const listed = [...candidates, ...extra.filter(candidate => !candidates.some(listedCandidate => drafterKey(listedCandidate) === drafterKey(candidate)))]
   const chosenKey = Option.map(chosen, drafterKey)
   const recommended = Option.map(preselectedDrafterCandidate(candidates), drafterKey)
   return <div>
-    <div role="radiogroup" aria-label="Drafter" className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white dark:divide-slate-750 dark:border-slate-750 dark:bg-slate-850">
+    <div role="radiogroup" aria-label={t("Drafter")} className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white dark:divide-slate-750 dark:border-slate-750 dark:bg-slate-850">
       {listed.map(candidate => <CandidateRow key={drafterKey(candidate)} candidate={candidate} checked={Option.contains(chosenKey, drafterKey(candidate))}
         recommended={Option.contains(recommended, drafterKey(candidate))} onSelect={() => onSelect({ _tag: "Candidate", candidate })} />)}
       <button type="button" onClick={() => onSelect({ _tag: "None" })} className={cn("flex w-full items-start gap-3 px-3 py-2.5 text-left text-[13px]", Option.isNone(chosen) ? "bg-blue-50/60 dark:bg-slate-800" : "hover:bg-slate-50 dark:hover:bg-slate-800/50")}>
         <Radio checked={Option.isNone(chosen)} />
-        <span className="flex-1"><span className="block font-medium">No drafter</span><span className="mt-0.5 block text-xs text-slate-500">Generates one token at a time, without speculative decoding</span></span>
+        <span className="flex-1"><span className="block font-medium">{t("No drafter")}</span><span className="mt-0.5 block text-xs text-slate-500">{t("Generates one token at a time, without speculative decoding")}</span></span>
       </button>
     </div>
     <OtherDrafter other={entered} check={reference => onSelect({ _tag: "Entered", reference })} />
@@ -165,14 +166,15 @@ export function DrafterSection({ target, selection, onSelect }: { target: Drafte
   const [open, setOpen] = useState(false)
   const { candidates, failed, chosen } = useDrafters(target, selection)
   if (failed) return <span />
-  if (candidates === null) return <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />Finding a drafter…</span>
+  if (candidates === null) return <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />{t("Finding a drafter…")}</span>
   const download = Option.match(chosen, { onNone: () => 0, onSome: drafterCandidateDownloadBytes })
+  const name = <span className="font-medium text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 group-hover:text-blue-700 group-hover:decoration-blue-700 dark:text-slate-200 dark:decoration-slate-600 dark:group-hover:text-blue-400">{Option.match(chosen, { onNone: () => t("No drafter"), onSome: drafterTitle })}</span>
   return <>
     <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
-      title="A drafter is a small model that drafts tokens ahead to speed up replies."
+      title={t("A drafter is a small model that drafts tokens ahead to speed up replies.")}
       className="group inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
       <LightningIcon weight="fill" className={cn("size-3.5", Option.isNone(chosen) ? "text-slate-400" : "text-amber-500")} />
-      <span>{Option.isSome(chosen) && "Using "}<span className="font-medium text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 group-hover:text-blue-700 group-hover:decoration-blue-700 dark:text-slate-200 dark:decoration-slate-600 dark:group-hover:text-blue-400">{Option.match(chosen, { onNone: () => "No drafter", onSome: drafterTitle })}</span></span>
+      <span>{Option.isSome(chosen) ? rich("Using {drafter}", { drafter: name }) : name}</span>
       {download > 0 && <span className="text-slate-500">· {formatStorageSize(download)}</span>}
       <CaretDownIcon className={cn("size-3 text-slate-400 transition-transform group-hover:text-slate-600", open && "rotate-180")} />
     </button>
@@ -184,11 +186,11 @@ export function DrafterSection({ target, selection, onSelect }: { target: Drafte
 const dialogAction = (model: LocalModel, selection: DrafterSelection, chosen: Option.Option<DrafterCandidate>) => {
   const attached = Option.map(model.drafter, drafter => referenceKey(drafter.reference))
   return Option.match(chosen, {
-    onNone: () => Option.isSome(attached) ? "Turn off drafter" : "Keep without a drafter",
+    onNone: () => Option.isSome(attached) ? t("Turn off drafter") : t("Keep without a drafter"),
     onSome: candidate => {
-      if (Option.contains(attached, referenceKey(candidate.reference)) && selection._tag !== "None") return "Keep this drafter"
+      if (Option.contains(attached, referenceKey(candidate.reference)) && selection._tag !== "None") return t("Keep this drafter")
       const download = drafterCandidateDownloadBytes(candidate)
-      return download > 0 ? `Download ${formatStorageSize(download)} and use` : "Use this drafter"
+      return download > 0 ? t("Download {size} and use", { size: formatStorageSize(download) }) : t("Use this drafter")
     },
   })
 }
@@ -203,11 +205,11 @@ export function DrafterDialog({ model, bits, onClose, onChoose }: {
   const turningOff = Option.isNone(chosen) && Option.isSome(model.drafter)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-      <DialogTitle className="font-heading text-base font-semibold">Drafter for {model.presentation.displayName}{bits > 0 && <span className="font-normal text-slate-500"> · {bits}-bit</span>}</DialogTitle>
-      <p className="-mt-2 text-[13px] text-slate-600 dark:text-slate-400">A small model that drafts tokens ahead to speed up replies.</p>
+      <DialogTitle className="font-heading text-base font-semibold">{t("Drafter for {model}", { model: model.presentation.displayName })}{bits > 0 && <span className="font-normal text-slate-500"> · {t("{bits}-bit", { bits })}</span>}</DialogTitle>
+      <p className="-mt-2 text-[13px] text-slate-600 dark:text-slate-400">{t("A small model that drafts tokens ahead to speed up replies.")}</p>
       <DrafterPicker target={target} selection={selection} onSelect={setSelection} />
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="ghost" onClick={onClose}>{t("Cancel")}</Button>
         <Button disabled={candidates === null} variant={turningOff ? "outline" : "default"} onClick={() => { onChoose(drafterChoice(selection, chosen)); onClose() }}>{dialogAction(model, selection, chosen)}</Button>
       </div>
     </DialogContent>

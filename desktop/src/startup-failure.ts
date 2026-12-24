@@ -1,5 +1,6 @@
 import { Cause, Option, Schema } from "effect"
 import { DataFolderUnusable } from "@magnitudedev/daemon-management/desktop-native"
+import { t } from "@magnitudedev/client-common/i18n"
 
 export const STARTUP_FAILED = "Quit Magnitude and open it again. If it still won’t start, reinstall the application. Your downloaded models and configuration are stored separately."
 
@@ -20,9 +21,9 @@ export const runsFromDiskImage = (executable: string): boolean =>
  */
 export const startupFailureDetail = (cause: Cause.Cause<unknown>, fromDiskImage: boolean): string =>
   Option.match(Cause.failureOption(cause), {
-    onNone: () => fromDiskImage ? RUNNING_FROM_DISK_IMAGE : STARTUP_FAILED,
+    onNone: () => fromDiskImage ? t(RUNNING_FROM_DISK_IMAGE) : t(STARTUP_FAILED),
     onSome: error =>
       error instanceof DataFolderUnusable ? error.reason
-      : error instanceof RunningFromDiskImage || fromDiskImage ? RUNNING_FROM_DISK_IMAGE
-      : STARTUP_FAILED,
+      : error instanceof RunningFromDiskImage || fromDiskImage ? t(RUNNING_FROM_DISK_IMAGE)
+      : t(STARTUP_FAILED),
   })

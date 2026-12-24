@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { localModelResidency, type DrafterTarget, type LocalModel, type LocalModelAssessment, type LocalModelDeveloper, type LocalModelFamily, type ModelResidency, type ModelTransferProgress, type RecommendedModel, type SpeculativeMethod, type UnsupportedLocalModel } from "@magnitudedev/sdk"
-import { describeModelLoadFailure, fitPlacementPhrase, modelDownloadFailureMessage, modelFailureLabel, formatStorageSize, ladderBitWidths, localModelQuantName, localModelSizeBytes, quantBitWidth, unsupportedReasonMessages, type LocalModelCommandStatus, type ServingMemory } from "@magnitudedev/client-common"
+import { serviceText, describeModelLoadFailure, fitPlacementPhrase, modelDownloadFailureMessage, modelFailureLabel, formatStorageSize, ladderBitWidths, localModelQuantName, localModelSizeBytes, quantBitWidth, unsupportedReasonMessages, type LocalModelCommandStatus, type ServingMemory, t } from "@magnitudedev/client-common"
 import { labForDeveloper } from "../model-logo"
 import { modelCommandNotice } from "../model-error"
 import type { DiscoveredModel } from "./onboarding"
@@ -12,7 +12,7 @@ import { interconnectLabel } from "./parts"
 
 export const methodName: Record<SpeculativeMethod["_tag"], string> = { Mtp: "MTP", DFlash: "DFlash", DFlash2: "DFlash 2", DSpark: "DSpark", LiLiCorr: "LiLiCorr" }
 
-const foundSourceName = { HuggingFaceCache: "HF cache", LmStudio: "LM Studio", LlamaCpp: "llama.cpp", Ollama: "Ollama", Folder: "Folder" } as const
+const foundSourceNames = () => ({ HuggingFaceCache: t("HF cache"), LmStudio: "LM Studio", LlamaCpp: "llama.cpp", Ollama: "Ollama", Folder: t("Folder") }) as const
 
 const developerOf = (model: LocalModel): Option.Option<LocalModelDeveloper> =>
   Option.match(model.explore, { onSome: explore => Option.some(explore.developer), onNone: () => model.presentation.developer })
@@ -76,9 +76,9 @@ const activeDevicesLabel = (model: LocalModel): string | null => {
   const mesh = residency.mesh
   const count = residency.devices?.length ?? mesh?.gpuCount ?? 1
   if (count <= 1) return null
-  const parts: string[] = [`${count} GPUs`]
+  const parts: string[] = [t("{count} GPUs", { count })]
   if (mesh && mesh.splitPercents.length === count) {
-    parts.push(`${mesh.splitPercents.map(p => `${p}%`).join(" / ")} split`)
+    parts.push(t("{shares} split", { shares: mesh.splitPercents.map(p => `${p}%`).join(" / ") }))
   }
   const link = interconnectLabel(mesh?.interconnect)
   if (link) parts.push(link)
@@ -135,15 +135,18 @@ export const quantView = (
  */
 export const downloadContents = (model: Pick<OfferedModel, "drafter">, quant: Pick<QuantView, "sizeBytes" | "downloadBytes" | "drafterBytes">): string | null => {
   const projector = quant.downloadBytes - quant.sizeBytes
-  const parts = [
-    ...(quant.drafterBytes > 0 && model.drafter ? [`${formatStorageSize(quant.drafterBytes)} ${model.drafter.method} drafter`] : []),
-    ...(projector > 0 ? [`${formatStorageSize(projector)} vision projector`] : []),
-  ]
-  return parts.length === 0 ? null : `Includes ${parts.join(" and ")}`
+  const drafter = quant.drafterBytes > 0 && model.drafter ? { drafterSize: formatStorageSize(quant.drafterBytes), method: model.drafter.method } : null
+  if (projector > 0) {
+    const projectorSize = formatStorageSize(projector)
+    return drafter
+      ? t("Includes {drafterSize} {method} drafter and {projectorSize} vision projector", { ...drafter, projectorSize })
+      : t("Includes {projectorSize} vision projector", { projectorSize })
+  }
+  return drafter && t("Includes {drafterSize} {method} drafter", drafter)
 }
 
 /** A transfer in progress for a model: its first download or an update. */
-const transferStage = { queued: "Queued", resolving: "Preparing", checking_space: "Checking space", downloading: "Downloading", verifying: "Verifying", publishing: "Finishing" } as const
+const transferStages = () => ({ queued: t("Queued…"), resolving: t("Preparing…"), checking_space: t("Checking space…"), downloading: t("Downloading…"), verifying: t("Verifying…"), publishing: t("Finishing…") })
 
 /**
  * A transfer as its row says it: a percentage only while bytes are downloading against a known total; before that
@@ -152,8 +155,8 @@ const transferStage = { queued: "Queued", resolving: "Preparing", checking_space
  */
 export const transferLabel = (progress: ModelTransferProgress): { readonly text: string; readonly fraction: number | null } =>
   progress.stage === "downloading" && progress.totalBytes > 0
-    ? { text: `Downloading ${Math.round(progress.completedBytes / progress.totalBytes * 100)}%`, fraction: progress.completedBytes / progress.totalBytes }
-    : { text: `${transferStage[progress.stage]}…`, fraction: null }
+    ? { text: t("Downloading {percent}%", { percent: Math.round(progress.completedBytes / progress.totalBytes * 100) }), fraction: progress.completedBytes / progress.totalBytes }
+    : { text: transferStages()[progress.stage], fraction: null }
 
 export const transferOf = (model: LocalModel) => {
   const state = model.acquisitionState
@@ -184,9 +187,9 @@ const locationOf = (model: LocalModel): string | null => {
 
 const drafterOf = (model: LocalModel): OwnedModel["drafter"] => {
   const attached = Option.getOrNull(model.drafter)
-  if (attached) return { method: attached.verdict._tag === "Bound" ? methodName[attached.verdict.method._tag] : attached.label, sizeBytes: attached.sizeBytes, attached: true }
+  if (attached) return { method: attached.verdict._tag === "Bound" ? methodName[attached.verdict.method._tag] : serviceText(attached.label), sizeBytes: attached.sizeBytes, attached: true }
   const recommended = Option.getOrNull(model.recommendedDrafter)
-  if (recommended) return { method: Option.match(recommended.method, { onNone: () => recommended.label, onSome: method => methodName[method._tag] }), sizeBytes: recommended.sizeBytes, attached: false }
+  if (recommended) return { method: Option.match(recommended.method, { onNone: () => serviceText(recommended.label), onSome: method => methodName[method._tag] }), sizeBytes: recommended.sizeBytes, attached: false }
   if (model.drafterChoice._tag === "None" || model.drafterWithheld) return null
   return Option.match(Option.flatMap(model.explore, explore => explore.drafter), {
     onNone: () => null,
@@ -206,7 +209,7 @@ const failureOf = (model: LocalModel, commandStatus?: LocalModelCommandStatus): 
     const notice = modelCommandNotice(loadFailure)
     const severity = notice.severity ?? "error"
     return {
-      label: severity === "info" ? notice.title : "Couldn’t load",
+      label: severity === "info" ? notice.title : t("Couldn’t load"),
       summary: notice.description ? `${notice.title}. ${notice.description}` : notice.title,
       detail: Option.match(loadFailure.rejection, { onNone: () => null, onSome: rejection => rejection.message || null }),
       severity,
@@ -221,7 +224,7 @@ const failureOf = (model: LocalModel, commandStatus?: LocalModelCommandStatus): 
 const unsupportedOf = (assessment: LocalModelAssessment | null): string | null => {
   if (assessment?._tag !== "Unsupported") return null
   const reasons = unsupportedReasonMessages(assessment.reasons).join(". ")
-  return reasons || assessment.detail.trim() || "Magnitude can’t run this model"
+  return reasons || assessment.detail.trim() || t("Magnitude can’t run this model")
 }
 
 /** A model on this computer as the Your models list shows it. */
@@ -248,7 +251,7 @@ export const ownedModel = (
     drafterChoosable: true,
     searchText: `${model.presentation.displayName} ${quant.repository ?? ""} ${quant.name}`,
     unsupported: unsupportedOf(assessment),
-    assessmentFailure: model.servingState._tag === "Failed" ? (model.servingState.failure.message || "Couldn’t check how this model runs") : null,
+    assessmentFailure: model.servingState._tag === "Failed" ? (serviceText(model.servingState.failure.message) || t("Couldn’t check how this model runs")) : null,
     failure: failureOf(model, commandStatus),
     downloadFailure: model.acquisitionState._tag === "InstallFailed" || model.acquisitionState._tag === "UpdateFailed" ? modelDownloadFailureMessage(model.acquisitionState.failure) : null,
     activeDevices: activeDevicesLabel(model),
@@ -265,10 +268,10 @@ export const discoveredModel = (model: LocalModel): DiscoveredModel | null => {
     name: model.presentation.displayName,
     lab: developer ? labForDeveloper(developer.lab) : undefined,
     bits: Option.getOrElse(quantBitWidth(model.presentation.variantLabel), () => 0),
-    source: origin.source._tag === "Folder" ? directoryOf(origin.source.path).split(/[\\/]/).pop() ?? "Folder" : foundSourceName[origin.source._tag],
+    source: origin.source._tag === "Folder" ? directoryOf(origin.source.path).split(/[\\/]/).pop() ?? t("Folder") : foundSourceNames()[origin.source._tag],
     fromHuggingFaceCache: origin.source._tag === "HuggingFaceCache",
     warning: model.modelId.startsWith("local:")
-      ? Option.isSome(model.presentation.variantOf) ? "Source unknown: Magnitude knows which model this is but not which Hugging Face repo it came from." : "Unknown model: Magnitude can’t tell which model this file is."
+      ? Option.isSome(model.presentation.variantOf) ? t("Source unknown: Magnitude knows which model this is but not which Hugging Face repo it came from.") : t("Unknown model: Magnitude can’t tell which model this file is.")
       : null,
   }
 }
@@ -278,7 +281,7 @@ export const unrunnableFile = (model: UnsupportedLocalModel): UnrunnableFile => 
   const architecture = model.reasons.find(reason => reason._tag === "Architecture")
   return {
     name: model.displayName,
-    reason: architecture && "architecture" in architecture ? `${architecture.architecture} architecture` : model.detail,
+    reason: architecture && "architecture" in architecture ? t("{architecture} architecture", { architecture: architecture.architecture }) : model.detail,
   }
 }
 

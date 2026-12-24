@@ -1,22 +1,20 @@
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Cause, Option } from "effect"
 import { ServerSettingsFailed, type LocalInferenceHardware } from "@magnitudedev/sdk"
-import { useAgentClient } from "@magnitudedev/client-common"
+import { serviceText, useAgentClient, t } from "@magnitudedev/client-common"
 import { useRemoteAccess } from "../../remote-access"
 import { machineView } from "./machine"
 import type { MachineGpuPickerProps } from "./parts"
-
-const FALLBACK_GPU_ERROR = "Couldn’t update GPU selection. Try again."
 
 /** Extracts a user-facing error message from the `SetGpuDevices` mutation result, clearing while in flight. */
 export function gpuPickerErrorMessage(result: Result.Result<unknown, unknown>): string | null {
   if (result.waiting || !Result.isFailure(result)) return null
   const refusal = Option.flatMap(Cause.failureOption(result.cause), error =>
     error instanceof ServerSettingsFailed && error.message.trim().length > 0
-      ? Option.some(error.message)
+      ? Option.some(serviceText(error.message))
       : Option.none(),
   )
-  return Option.getOrElse(refusal, () => FALLBACK_GPU_ERROR)
+  return Option.getOrElse(refusal, () => t("Couldn’t update GPU selection. Try again."))
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Option } from "effect"
+import { t } from "../i18n"
 import {
   formatModelDisplayName,
   installedAcquisition,
@@ -47,8 +48,8 @@ export const localModelQuantizationAware = (model: LocalModel): boolean =>
   Option.exists(model.explore, (explore) => explore.quantizationAware)
 
 /** The explanation behind a quantization-aware model's info icon. */
-export const quantizationAwareTooltip =
-  "QAT (quantization-aware training): trained at this precision, so it keeps close to full quality at a smaller size."
+export const quantizationAwareTooltip = (): string =>
+  t("QAT (quantization-aware training): trained at this precision, so it keeps close to full quality at a smaller size.")
 
 export const formatSpeculativeMethod = (method: SpeculativeMethod): string =>
   method._tag === "Mtp" ? "MTP" : method._tag

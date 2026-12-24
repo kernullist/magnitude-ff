@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { makeAppearancePreferences, makeUpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
+import { makeAppearancePreferences, makeLanguagePreferences, makeUpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
 
 it("defaults to System and persists appearance without replacing other configuration", async () => {
   const directory = await mkdtemp(join(tmpdir(), "magnitude-appearance-"))
@@ -22,6 +22,24 @@ it("defaults to System and persists appearance without replacing other configura
     const updates = await Effect.runPromise(makeUpdatePreferences(directory).pipe(Effect.provide(NodeContext.layer)))
     await Effect.runPromise(updates.write(true))
     expect(await Effect.runPromise(preferences.read)).toBe("system")
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+it("keeps the language beside the appearance, each written without touching the other", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "magnitude-language-"))
+  const run = <A, E>(effect: Effect.Effect<A, E, NodeContext.NodeContext>) => Effect.runPromise(effect.pipe(Effect.provide(NodeContext.layer)))
+  try {
+    const language = await run(makeLanguagePreferences(directory))
+    const appearance = await run(makeAppearancePreferences(directory))
+    expect(await Effect.runPromise(language.read)).toBe("system")
+    await Effect.runPromise(appearance.write("dark"))
+    await Effect.runPromise(language.write("ko"))
+    expect(await Effect.runPromise((await run(makeLanguagePreferences(directory))).read)).toBe("ko")
+    expect(await Effect.runPromise(appearance.read)).toBe("dark")
+    const path = join(directory, "config.json")
+    await writeFile(path, '{"language":"tlh"}')
+    expect((await Effect.runPromise(language.read.pipe(Effect.either)))._tag).toBe("Left")
+    expect(await readFile(path, "utf8")).toBe('{"language":"tlh"}')
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 

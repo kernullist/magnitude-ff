@@ -8,9 +8,9 @@ describe("computer view consent", () => {
       const consent = makeComputerViewConsent(async () => ({ response }))
       expect(await Effect.runPromise(consent.ask("a"))).toEqual(reply)
     }
-    expect(computerViewQuestion.buttons?.[1]).toBe("Allow")
-    expect(computerViewQuestion.defaultId).toBe(0)
-    expect(computerViewQuestion.cancelId).toBe(0)
+    expect(computerViewQuestion().buttons?.[1]).toBe("Allow")
+    expect(computerViewQuestion().defaultId).toBe(0)
+    expect(computerViewQuestion().cancelId).toBe(0)
   })
   it("closes a withdrawn question as a refusal, even if it was answered at that moment", async () => {
     const consent = makeComputerViewConsent(({ signal }) => new Promise((resolve) => signal!.addEventListener("abort", () => resolve({ response: 1 }))))

@@ -12,17 +12,18 @@ import type {
 } from "@magnitudedev/sdk"
 import { Option } from "effect"
 import { engineFailureSentence } from "@magnitudedev/sdk"
+import { serviceText, t, type Message } from "../i18n"
 import { formatMemorySize } from "./format-bytes"
 
-export const MEMORY_SHORTAGE_TITLE = "Not enough memory right now"
+export const memoryShortageGeneralTitle = (): string => t("Not enough memory right now")
 
 /** Title naming the memory domain that ran short when known. */
 export const memoryShortageTitle = (shortage: MemoryShortage): string => {
   switch (shortage.domain) {
-    case "gpu_memory": return "Not enough GPU memory right now"
-    case "system_memory": return "Not enough system memory right now"
-    case "storage": return "Not enough storage right now"
-    default: return MEMORY_SHORTAGE_TITLE
+    case "gpu_memory": return t("Not enough GPU memory right now")
+    case "system_memory": return t("Not enough system memory right now")
+    case "storage": return t("Not enough storage right now")
+    default: return memoryShortageGeneralTitle()
   }
 }
 
@@ -32,13 +33,13 @@ export const describeMemoryShortage = (shortage: MemoryShortage): string => {
   const available = formatMemorySize(shortage.availableBytes)
   switch (shortage.domain) {
     case "gpu_memory":
-      return `This model needs ${required} of GPU memory (VRAM) and ${available} is available. Close other apps or services using the GPU, or choose a smaller model.`
+      return t("This model needs {required} of GPU memory (VRAM) and {available} is available. Close other apps or services using the GPU, or choose a smaller model.", { required, available })
     case "system_memory":
-      return `This model needs ${required} of system memory and ${available} is available. Quit apps you aren’t using, or choose a smaller model.`
+      return t("This model needs {required} of system memory and {available} is available. Quit apps you aren’t using, or choose a smaller model.", { required, available })
     case "storage":
-      return `This model needs ${required} of storage and ${available} is available. Free up disk space, or choose a smaller model.`
+      return t("This model needs {required} of storage and {available} is available. Free up disk space, or choose a smaller model.", { required, available })
     default:
-      return `This model needs ${required} and ${available} is available. Quit apps you aren’t using, or choose a smaller model.`
+      return t("This model needs {required} and {available} is available. Quit apps you aren’t using, or choose a smaller model.", { required, available })
   }
 }
 
@@ -55,13 +56,13 @@ const LOAD_ONLY_FAILURES: ReadonlySet<string> = new Set([
  * said without claiming one.
  */
 export const modelFailureLabel = (failure: ModelInstanceFailure): string =>
-  "_tag" in failure || LOAD_ONLY_FAILURES.has(failure.code) ? "Couldn’t load" : "Stopped unexpectedly"
+  "_tag" in failure || LOAD_ONLY_FAILURES.has(failure.code) ? t("Couldn’t load") : t("Stopped unexpectedly")
 
 /** A load failure in the user's terms: a shortage is described, anything else in a sentence from its code; the service's message is diagnostic text for reports. */
 export const describeModelLoadFailure = (failure: ModelInstanceFailure): string =>
   "_tag" in failure
     ? `${memoryShortageTitle(failure.shortage)}. ${describeMemoryShortage(failure.shortage)}`
-    : engineFailureSentence(failure.code)
+    : serviceText(engineFailureSentence(failure.code))
 
 /** Whether the model was loaded and the machine running low on memory stopped it. */
 export const modelStoppedForMemory = (residency: ModelResidency): boolean =>
@@ -70,18 +71,18 @@ export const modelStoppedForMemory = (residency: ModelResidency): boolean =>
 export const MODEL_STOPPED_FOR_MEMORY_MESSAGE =
   "Stopped because your computer ran low on memory"
 
+export const MODEL_LOAD_STAGES = {
+  queued: "Waiting",
+  preparing: "Preparing",
+  compiling: "Compiling",
+  optimizing: "Optimizing",
+  initializing: "Initializing",
+  loading_weights: "Loading",
+  finalizing: "Finalizing",
+} as const satisfies Record<ModelLoadStage, Message>
+
 /** One word for a load stage, where space is short (the tray, the CLI). */
-export const formatModelLoadStage = (stage: ModelLoadStage): string => {
-  switch (stage) {
-    case "queued": return "Waiting"
-    case "preparing": return "Preparing"
-    case "compiling": return "Compiling"
-    case "optimizing": return "Optimizing"
-    case "initializing": return "Initializing"
-    case "loading_weights": return "Loading"
-    case "finalizing": return "Finalizing"
-  }
-}
+export const formatModelLoadStage = (stage: ModelLoadStage): string => t(MODEL_LOAD_STAGES[stage])
 
 /**
  * A load stage in full, naming the accelerator tuning is for when the hardware snapshot has it.
@@ -93,13 +94,13 @@ export const describeModelLoadStage = (
   hardware: Option.Option<LocalInferenceHardware>,
 ): string => {
   switch (stage) {
-    case "queued": return "Waiting for memory…"
-    case "preparing": return "Preparing…"
-    case "compiling": return "Compiling kernels…"
+    case "queued": return t("Waiting for memory…")
+    case "preparing": return t("Preparing…")
+    case "compiling": return t("Compiling kernels…")
     case "optimizing": return describeOptimizing(Option.map(plannedAllocation, (plan) => plan.device), hardware)
-    case "initializing": return "Loading kernels…"
-    case "loading_weights": return "Loading weights…"
-    case "finalizing": return "Finalizing…"
+    case "initializing": return t("Loading kernels…")
+    case "loading_weights": return t("Loading weights…")
+    case "finalizing": return t("Finalizing…")
   }
 }
 
@@ -111,8 +112,8 @@ const describeOptimizing = (
     Option.fromNullable(snapshot.accelerators.find((accelerator) =>
       accelerator.executors.some(executor => executor.deviceId === selected.deviceId))))),
   {
-    onNone: () => "Optimizing…",
-    onSome: (accelerator) => `Optimizing for ${accelerator.name}…`,
+    onNone: () => t("Optimizing…"),
+    onSome: (accelerator) => t("Optimizing for {device}…", { device: accelerator.name }),
   },
 )
 
@@ -127,9 +128,9 @@ export const describeModelOptimization = (
   progress: ModelOptimizationProgress,
   hardware: Option.Option<LocalInferenceHardware>,
 ): string => progress.stage === "preparing"
-  ? "Preparing to optimize…"
+  ? t("Preparing to optimize…")
   : progress.stage === "compiling"
-  ? "Compiling kernels…"
+  ? t("Compiling kernels…")
   : describeOptimizing(progress.device, hardware)
 
 /** Post-download optimization that has not finished and waits for the device a loaded model holds. */
@@ -147,7 +148,7 @@ export const modelResidencyActive = (residency: ModelResidency): boolean =>
 
 /** Post-download optimization where space is short (the CLI). */
 export const formatModelOptimization = (progress: ModelOptimizationProgress): string => {
-  const label = progress.stage === "compiling" ? "Compiling" : "Optimizing"
+  const label = progress.stage === "compiling" ? t("Compiling") : t("Optimizing")
   return Option.match(
     modelOptimizationFraction(progress),
     {

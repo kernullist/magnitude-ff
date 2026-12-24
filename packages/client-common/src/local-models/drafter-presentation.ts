@@ -5,6 +5,7 @@ import type {
   DrafterCandidate,
   LocalModel,
 } from "@magnitudedev/sdk"
+import { serviceText, t } from "../i18n"
 import { formatStorageSize } from "../utils/format-bytes"
 import { unsupportedReasonMessages } from "./failure-messages"
 
@@ -15,7 +16,7 @@ import { unsupportedReasonMessages } from "./failure-messages"
  * choice only.
  */
 export const drafterCandidateLabel = (candidate: DrafterCandidate, recommended: boolean): string =>
-  recommended ? `Recommended · ${candidate.label}` : candidate.label
+  recommended ? t("Recommended · {source}", { source: serviceText(candidate.label) }) : serviceText(candidate.label)
 
 /** A drafter can be chosen only when the engine binds it. */
 export const drafterCandidateSelectable = (candidate: DrafterCandidate): boolean => candidate.verdict._tag === "Bound"
@@ -80,7 +81,7 @@ export const customModelDrafterOffer = (
   return Option.map(offered, (candidate) => {
     const bytes = drafterCandidateDownloadBytes(candidate)
     return {
-      label: bytes > 0 ? `Faster with a drafter · Add (${formatStorageSize(bytes)})` : "Faster with a drafter · Add",
+      label: bytes > 0 ? t("Faster with a drafter · Add ({size})", { size: formatStorageSize(bytes) }) : t("Faster with a drafter · Add"),
       candidate,
     }
   })

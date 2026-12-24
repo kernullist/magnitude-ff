@@ -12,6 +12,7 @@ import {
   type ModelStreamingStatus,
   type StreamingResize,
 } from "@magnitudedev/sdk"
+import { t } from "../i18n"
 import { formatMemoryCapacity, formatMemorySize, formatStorageSize } from "./format-bytes"
 import { memoryDomainLabels } from "./hardware-memory"
 import { performanceRangeSpeedLabel } from "./local-model-radar"
@@ -207,8 +208,8 @@ export const streamingResidencySummary = (status: ModelStreamingStatus): Streami
         range,
         secondary: null,
         breakdown: [
-          `${formatMemoryCapacity(memoryBytes)} in memory`,
-          ...(status.diskBytes > 0 ? [`${formatStorageSize(status.diskBytes)} on disk`] : []),
+          t("{size} in memory", { size: formatMemoryCapacity(memoryBytes) }),
+          ...(status.diskBytes > 0 ? [t("{size} on disk", { size: formatStorageSize(status.diskBytes) })] : []),
         ].join(" · "),
       }
     },
@@ -221,15 +222,15 @@ export const streamingResidencySummary = (status: ModelStreamingStatus): Streami
       const ramBytes = Math.max(hostTierBytes, host.bytes)
       const gpuTierCount = gpuTiers.length
       return {
-        primary: gpuTierCount > 1 ? `${share(status.slots)} across ${gpuTierCount} GPUs` : `${share(status.slots)} GPU`,
+        primary: gpuTierCount > 1 ? t("{share} across {count} GPUs", { share: share(status.slots), count: gpuTierCount }) : `${share(status.slots)} GPU`,
         range,
         secondary: `${share(host.slots)} RAM`,
         breakdown: [
           gpuTierCount > 1
-            ? `${formatMemoryCapacity(gpuBytes)} across ${gpuTierCount} GPUs`
+            ? t("{share} across {count} GPUs", { share: formatMemoryCapacity(gpuBytes), count: gpuTierCount })
             : `${formatMemoryCapacity(gpuBytes)} GPU`,
           `${formatMemoryCapacity(ramBytes)} RAM`,
-          ...(status.diskBytes > 0 ? [`${formatStorageSize(status.diskBytes)} on disk`] : []),
+          ...(status.diskBytes > 0 ? [t("{size} on disk", { size: formatStorageSize(status.diskBytes) })] : []),
         ].join(" · "),
       }
     },

@@ -1,17 +1,18 @@
 import { useMemo, useRef, useState } from "react"
 import { Atom, Result, useAtomMount, useAtomValue } from "@effect-atom/atom-react"
 import { Cause, Effect, Fiber, Option, Stream } from "effect"
+import { formattingLocale, serviceText, t } from "@magnitudedev/client-common"
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { writeClipboardText } from "../../lib/clipboard"
 export const none = Option.none
 export const value = <A,>(option: Option.Option<A>) =>
   Option.getOrUndefined(option)
 export const number = (n: number) =>
-  n.toLocaleString(undefined, { maximumFractionDigits: 1 })
+  n.toLocaleString(formattingLocale(), { maximumFractionDigits: 1 })
 /** A count of tokens: "1 token", "20 tokens". */
-export const tokens = (n: number) => `${number(n)} ${n === 1 ? "token" : "tokens"}`
+export const tokens = (n: number) => n === 1 ? t("1 token") : t("{count} tokens", { count: number(n) })
 export const seconds = (ms: number) =>
-  `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)}s`
+  t("{seconds}s", { seconds: (ms / 1000).toFixed(ms < 1000 ? 2 : 1) })
 
 const tick = Atom.make(Stream.tick("1 second").pipe(Stream.map(() => Date.now())))
 /** The time now, updated every second while a component uses it. */
@@ -23,13 +24,13 @@ export const useNow = () => {
 /** How long something has run: "45s", "1m 15s", then "2h 5m". */
 export const duration = (ms: number) => {
   const total = Math.max(0, Math.floor(ms / 1000))
-  if (total < 60) return `${total}s`
-  if (total < 3600) return `${Math.floor(total / 60)}m ${total % 60}s`
-  return `${Math.floor(total / 3600)}h ${Math.floor((total % 3600) / 60)}m`
+  if (total < 60) return t("{seconds}s", { seconds: total })
+  if (total < 3600) return t("{minutes}m {seconds}s", { minutes: Math.floor(total / 60), seconds: total % 60 })
+  return t("{hours}h {minutes}m", { hours: Math.floor(total / 3600), minutes: Math.floor((total % 3600) / 60) })
 }
 
 /** How long the model has been thinking: "Thinking" for its first second, then "Thinking for 12s". */
-export const thinkingLabel = (ms: number) => ms < 1000 ? "Thinking" : `Thinking for ${duration(ms)}`
+export const thinkingLabel = (ms: number) => ms < 1000 ? t("Thinking@@now") : t("Thinking for {time}", { time: duration(ms) })
 
 /** "Thinking for 12s", counting up from when the thought began. */
 export function ThinkingFor({ started }: { started: number }) {
@@ -39,20 +40,20 @@ export function ThinkingFor({ started }: { started: number }) {
 /** When a message was sent, as people say it: "just now", "5m ago", "2hr ago", then its date and time once a day old. */
 export const sentAt = (time: number, now: number) => {
   const minutes = Math.floor((now - time) / 60_000)
-  if (minutes < 1) return "just now"
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 1) return t("just now")
+  if (minutes < 60) return t("{minutes}m ago", { minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}hr ago`
+  if (hours < 24) return t("{hours}hr ago", { hours })
   const date = new Date(time)
-  const day = date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })
-  const clock = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s?([AaPp])\.?[Mm]\.?$/, (_, half: string) => `${half.toLowerCase()}m`)
-  return `${day}, ${clock}`
+  const day = date.toLocaleDateString(formattingLocale(), { month: "short", day: "numeric", ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })
+  const clock = date.toLocaleTimeString(formattingLocale(), { hour: "numeric", minute: "2-digit" }).replace(/\s?([AaPp])\.?[Mm]\.?$/, (_, half: string) => `${half.toLowerCase()}m`)
+  return t("{day}, {time}", { day, time: clock })
 }
 
 /** `sentAt` for a message, kept current while it shows. */
 export function SentAt({ time }: { time: number }) {
   const now = useNow()
-  return <time dateTime={new Date(time).toISOString()} title={new Date(time).toLocaleString()}>{sentAt(time, now)}</time>
+  return <time dateTime={new Date(time).toISOString()} title={new Date(time).toLocaleString(formattingLocale())}>{sentAt(time, now)}</time>
 }
 
 /** Copying a message's text, shown with its time when the message is hovered. */
@@ -69,12 +70,12 @@ export function CopyText({ text, label, notify }: { text: string; label: string;
       Effect.tap(() => Effect.sync(() => setCopied(false))),
       Effect.catchAll(() => Effect.sync(() => {
         setCopied(false)
-        notify("Couldn’t copy to the clipboard.")
+        notify(t("Couldn’t copy to the clipboard."))
       })),
     ))
   }
   return (
-    <button type="button" className="chat-message-action" aria-label={copied ? "Copied" : label} title={label} disabled={text.length === 0} onClick={copy}>
+    <button type="button" className="chat-message-action" aria-label={copied ? t("Copied") : label} title={label} disabled={text.length === 0} onClick={copy}>
       {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
   )
@@ -83,14 +84,14 @@ export const titleCase = (text: string) =>
   text === "none" || text === "off"
     ? "Off"
     : text[0]?.toUpperCase() + text.slice(1)
-const unspecified = "This action could not be completed. Please try again."
+const unspecified = () => t("This action could not be completed. Please try again.")
 export const errorText = (result: Result.Result<unknown, unknown>) =>
   Result.isFailure(result)
     ? Option.match(Cause.failureOption(result.cause), {
-        onNone: () => unspecified,
+        onNone: unspecified,
         onSome: (error) =>
           error && typeof error === "object" && "message" in error
-            ? String(error.message)
-            : unspecified,
+            ? serviceText(String(error.message))
+            : unspecified(),
       })
     : null

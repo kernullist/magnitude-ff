@@ -24,7 +24,7 @@ const speculating = (speculativeMethod: Option.Option<SpeculativeMethod>): Local
 
 describe("local model radar", () => {
   it("says which context depths the speed range is estimated at", () => {
-    expect(localModelSpeedTooltip).toContain("25K–75K tokens of context")
+    expect(localModelSpeedTooltip()).toContain("25K–75K tokens of context")
   })
 
   it("never rates a custom model's intelligence", () => {

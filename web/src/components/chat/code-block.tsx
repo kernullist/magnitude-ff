@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef, useState } from "react"
 import { Atom, useAtomMount } from "@effect-atom/atom-react"
 import { Effect, Fiber } from "effect"
+import { t } from "@magnitudedev/client-common"
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { Button } from "../ui/button"
 import { writeClipboardText } from "../../lib/clipboard"
@@ -46,7 +47,7 @@ export const ChatCodeBlock = memo(function ChatCodeBlock({
           Effect.sync(() => {
             setCopiedText(null)
             notify(
-              "Couldn’t copy the code. Select it and copy manually, or try again."
+              t("Couldn’t copy the code. Select it and copy manually, or try again.")
             )
           })
         )
@@ -65,7 +66,7 @@ export const ChatCodeBlock = memo(function ChatCodeBlock({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label={copied ? "Code copied" : "Copy code"}
+          aria-label={copied ? t("Code copied") : t("Copy code")}
           onClick={copy}
         >
           {copied ? (
@@ -73,13 +74,13 @@ export const ChatCodeBlock = memo(function ChatCodeBlock({
           ) : (
             <CopyIcon aria-hidden="true" />
           )}
-          {copied ? "Copied" : "Copy"}
+          {copied ? t("Copied") : t("Copy")}
         </Button>
         <span role="status" className="sr-only">
-          {copied ? "Code copied to clipboard" : ""}
+          {copied ? t("Code copied to clipboard") : ""}
         </span>
       </div>
-      <pre tabIndex={0} aria-label={`${codeLanguageLabel(language)} code`}>
+      <pre tabIndex={0} aria-label={t("{language} code", { language: codeLanguageLabel(language) })}>
         <code>{highlighted}</code>
       </pre>
     </div>

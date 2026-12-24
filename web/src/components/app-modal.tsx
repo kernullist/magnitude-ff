@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { XIcon } from "@phosphor-icons/react"
 import { Button } from "./ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog"
+import { t } from "@magnitudedev/client-common"
 
 /** The overlay Settings opens in over the page: onboarding's size, its title and close, and a body. */
 export function AppModal({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -9,7 +10,7 @@ export function AppModal({ title, onClose, children }: { title: ReactNode; onClo
     <DialogContent showCloseButton={false} className="flex h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-750">
         <DialogTitle className="truncate font-heading text-lg font-semibold">{title}</DialogTitle>
-        <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}><XIcon /></DialogClose>
+        <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={t("Close")} />}><XIcon /></DialogClose>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </DialogContent>

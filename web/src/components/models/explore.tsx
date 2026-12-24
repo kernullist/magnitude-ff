@@ -3,7 +3,7 @@ import { Equal, Option } from "effect"
 import { Atom, RegistryContext, Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { CheckIcon, CircleNotchIcon, DownloadSimpleIcon, LightningIcon } from "@phosphor-icons/react"
 import { HUGGING_FACE_SEARCH_QUERY_MAXIMUM_BYTES, repositoryDisplayName, type ContextChoice, type DrafterChoice, type HuggingFaceFormModelId, type HuggingFaceRepositoryCheck, type HuggingFaceRepositoryId, type HuggingFaceSearchResponse, type HuggingFaceSearchResult, type LocalModel } from "@magnitudedev/sdk"
-import { SEARCH_BATCH_SIZE, deriveHardwareRoles, drafterCandidateDownloadBytes, formatContext, formatStorageSize, readSearchChecks, searchResultUnsupportedMessage, useAgentClient, useLocalInferenceHardware, useLocalModelMutations, useLocalModels, type AgentClient, type QuickSearchCheck, type SearchChecksProgress, type ServingMemory } from "@magnitudedev/client-common"
+import { SEARCH_BATCH_SIZE, deriveHardwareRoles, drafterCandidateDownloadBytes, formatContext, formatStorageSize, readSearchChecks, searchResultUnsupportedMessage, useAgentClient, useLocalInferenceHardware, useLocalModelMutations, useLocalModels, type AgentClient, type QuickSearchCheck, type SearchChecksProgress, type ServingMemory, t } from "@magnitudedev/client-common"
 import { Button } from "../ui/button"
 import { useHuggingFaceSignIn, visibleDeviceCode } from "../hugging-face"
 import { labForDeveloper } from "../model-logo"
@@ -21,6 +21,7 @@ import {
   type Recommendation,
   type RecommendationsView,
 } from "./recommendations"
+import { rich } from "@/lib/rich"
 
 /** Consecutive pages with zero runnable models before auto-pagination pauses for an explicit click. */
 const MAX_AUTO_EMPTY_PAGES = 2
@@ -342,7 +343,7 @@ const queryRepository = (query: string): string | null => {
 
 const ownedNoteFor = (model: OfferedModel, owned: ReadonlySet<string>): string | undefined => {
   const have = model.quants.find(quant => owned.has(quant.key))
-  return have ? (have.bits > 0 ? `You have the ${have.bits}-bit quant` : `You have ${have.name}`) : undefined
+  return have ? (have.bits > 0 ? t("You have the {bits}-bit quant", { bits: have.bits }) : t("You have {quant}", { quant: have.name })) : undefined
 }
 
 /**
@@ -404,10 +405,10 @@ function DownloadButton({ size, contents, disabled, start }: { size: number; con
     const timer = setTimeout(() => setStarting(false), 30_000)
     return () => clearTimeout(timer)
   }, [starting])
-  if (starting) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />Starting…</Button>
+  if (starting) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />{t("Starting…")}</Button>
   return <span className="flex items-center gap-3">
     {contents && <span className="text-xs text-slate-500">{contents}</span>}
-    <Button disabled={disabled} onClick={() => { setStarting(true); start() }}><DownloadSimpleIcon />Download {formatStorageSize(size)}</Button>
+    <Button disabled={disabled} onClick={() => { setStarting(true); start() }}><DownloadSimpleIcon />{t("Download {size}", { size: formatStorageSize(size) })}</Button>
   </span>
 }
 
@@ -459,7 +460,7 @@ export function useDownload(
     const existing = byId.get(quant.key)
     const transfer = existing ? transferOf(existing) : undefined
     if (transfer) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />{transferLabel(transfer).text}</Button>
-    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />Downloaded</Button>
+    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />{t("Downloaded")}</Button>
     const choice = effectiveContextChoice(quant, contextSelections)
     const downloadable = quant.fits || (choice._tag === "Fixed" && quant.tightFitContext != null)
     const context = choice._tag === "Fixed" ? Option.some(choice) : Option.none<ContextChoice>()
@@ -473,9 +474,9 @@ export function useDownload(
 
 /** A catalog model's drafter, which comes with it: named beside its download, with the bytes it adds. */
 function CatalogDrafter({ drafter }: { drafter: NonNullable<OfferedModel["drafter"]> }) {
-  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title="A drafter is a small model that drafts tokens ahead to speed up replies.">
+  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title={t("A drafter is a small model that drafts tokens ahead to speed up replies.")}>
     <LightningIcon weight="fill" className="size-3.5 text-amber-500" />
-    <span>Using <span className="font-medium text-slate-800 dark:text-slate-200">{drafter.method} drafter</span></span>
+    <span>{rich("Using {drafter}", { drafter: <span className="font-medium text-slate-800 dark:text-slate-200">{t("{method} drafter", { method: drafter.method })}</span> })}</span>
     {drafter.sizeBytes > 0 && <span className="text-slate-500">· {formatStorageSize(drafter.sizeBytes)}</span>}
   </span>
 }
@@ -490,7 +491,7 @@ const drafterFor = (selections: Readonly<Record<string, DrafterSelection>>, sele
     : quant.drafterTarget
       ? <DrafterSection key={quant.key} target={quant.drafterTarget} selection={selections[quant.key] ?? AUTO_DRAFTER} onSelect={selection => select(quant.key, selection)} />
       : model.checking
-        ? <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />Finding a drafter…</span>
+        ? <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />{t("Finding a drafter…")}</span>
         : null
 
 /** Context selector beside Drafter in an opened Explore card. */
@@ -525,7 +526,7 @@ const noticeFor = (selections: Readonly<Record<string, ContextChoice>>) =>
     if (choice._tag !== "Fixed") return null
     return (
       <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-        {formatContext(choice.tokens)} context selected so {quant.name} fits on this computer.
+        {t("{context} context selected so {quant} fits on this computer.", { context: formatContext(choice.tokens), quant: quant.name })}
       </p>
     )
   }
@@ -716,7 +717,7 @@ function useSearchResults(
   if (!enabled) return { _tag: "Idle" }
   if (query !== settled || (loading && current.shown.length === 0)) return { _tag: "Searching" }
   if (Result.isFailure(page) && current.shown.length === 0) {
-    return { _tag: "Failed", message: "Hugging Face search failed. Check your connection and try again." }
+    return { _tag: "Failed", message: t("Hugging Face search failed. Check your connection and try again.") }
   }
 
   const byKey = new Map<string, HuggingFaceSearchResult>(listed.map(result => [result.repository, result]))
@@ -926,7 +927,7 @@ export function Explore(props: ExploreProps) {
   )
   const results: ExploreResults = trimmed === ""
     ? { _tag: "Idle", picks: idlePicks, loadingPicks: !recommendationsSettled(props.recommendations), popular: popularStateOf(popularSearched) }
-    : tooLong ? { _tag: "Failed", picks: matchedPicks, message: "This search is longer than Hugging Face accepts. Shorten it." }
+    : tooLong ? { _tag: "Failed", picks: matchedPicks, message: t("This search is longer than Hugging Face accepts. Shorten it.") }
     : trimmed !== settled ? { _tag: "Searching", picks: matchedPicks }
     : { ...searched, picks: matchedPicks }
   const useOpened = useMemo(() => useRepositoryQuants(props.memory), [props.memory])

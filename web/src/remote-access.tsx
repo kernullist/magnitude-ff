@@ -3,11 +3,13 @@ import { Atom, Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Effect, Option } from "effect"
 import { FetchHttpClient, type HttpClient } from "@effect/platform"
 import { readRemoteAccess, signInRemotely, signOutRemotely, type InvalidServiceResponse, type ServiceUnavailable, type SignInFailure } from "@magnitudedev/sdk"
+import { t } from "@magnitudedev/client-common"
 import { MagnitudeMark } from "./components/magnitude-mark"
 import { ErrorNotice } from "./components/error-notice"
 import { ConfirmDialog } from "./components/confirm-dialog"
 import { Button } from "./components/ui/button"
 import { Input } from "./components/ui/input"
+import { rich } from "./lib/rich"
 
 /**
  * How this window reaches its service. `canSignIn` is true for a browser, which may be on another
@@ -44,15 +46,17 @@ type SignInError = SignInFailure | ServiceUnavailable | InvalidServiceResponse
 
 const failureMessage = (failure: Option.Option<SignInError>) => {
   const value = Option.getOrUndefined(failure)
-  if (value?._tag === "SignInThrottled") return { title: "Too many attempts", description: `Wait ${value.retryAfterSeconds === 1 ? "a second" : `${value.retryAfterSeconds} seconds`}, then try again.` }
-  if (value?._tag !== "SignInRefused") return { title: "Can’t reach Magnitude", description: "Check that Magnitude is running on that computer and that this device can reach it." }
+  if (value?._tag === "SignInThrottled") return { title: t("Too many attempts"), description: value.retryAfterSeconds === 1 ? t("Wait a second, then try again.") : t("Wait {seconds} seconds, then try again.", { seconds: value.retryAfterSeconds }) }
+  if (value?._tag !== "SignInRefused") return { title: t("Can’t reach Magnitude"), description: t("Check that Magnitude is running on that computer and that this device can reach it.") }
   switch (value.reason) {
-    case "WrongKey": return { title: "That key didn’t work", description: "Check Settings → Network on the host, network.apiKey in config.json, or docker logs / MAGNITUDE_NETWORK_KEY in Docker." }
-    case "NoKey": return { title: "No key is set", description: "Generate a key in Settings → Network, set network.apiKey in config.json, or set MAGNITUDE_NETWORK_KEY and restart Magnitude." }
-    case "NetworkAccessOff": return { title: "Network access is off", description: "Turn on Network access and Remote web interface in Settings on the computer running Magnitude." }
-    case "CrossOrigin": return { title: "Couldn’t sign in", description: "Open Magnitude using its own address, then try again." }
+    case "WrongKey": return { title: t("That key didn’t work"), description: t("Check Settings → Network on the host, network.apiKey in config.json, or docker logs / MAGNITUDE_NETWORK_KEY in Docker.") }
+    case "NoKey": return { title: t("No key is set"), description: t("Generate a key in Settings → Network, set network.apiKey in config.json, or set MAGNITUDE_NETWORK_KEY and restart Magnitude.") }
+    case "NetworkAccessOff": return { title: t("Network access is off"), description: t("Turn on Network access and Remote web interface in Settings on the computer running Magnitude.") }
+    case "CrossOrigin": return { title: t("Couldn’t sign in"), description: t("Open Magnitude using its own address, then try again.") }
   }
 }
+
+const code = (text: string) => <code className="font-mono">{text}</code>
 
 /** The page a browser on another device shows until it signs in with the Network access key. */
 export function SignIn({ origin, keyConfigured, onSignedIn }: { origin: string; keyConfigured: boolean; onSignedIn: () => void }) {
@@ -65,14 +69,17 @@ export function SignIn({ origin, keyConfigured, onSignedIn }: { origin: string; 
     <div className="w-full max-w-sm">
       <div className="mb-6 flex items-center gap-2.5"><MagnitudeMark className="size-8" /><span className="font-heading text-lg font-semibold">Magnitude</span></div>
       <form className="rounded-lg border border-slate-300 bg-white p-6 dark:border-slate-750 dark:bg-slate-850" onSubmit={event => { event.preventDefault(); if (key.trim()) submit(key.trim()) }}>
-        <h1 className="font-heading text-xl font-semibold tracking-tight">Sign in</h1>
+        <h1 className="font-heading text-xl font-semibold tracking-tight">{t("Sign in")}</h1>
         {keyConfigured ? <>
-          <p className="mt-2 text-sm text-slate-500">Enter the network access key from Settings → Network, <code className="font-mono">network.apiKey</code> in <code className="font-mono">config.json</code>, or your container’s <code className="font-mono">docker logs</code> / <code className="font-mono">MAGNITUDE_NETWORK_KEY</code>.</p>
-          <label className="mt-5 block text-sm font-medium" htmlFor="network-access-key">Network access key</label>
+          <p className="mt-2 text-sm text-slate-500">{rich("Enter the network access key from Settings → Network, {setting} in {file}, or your container’s {logs} / {variable}.", {
+            setting: code("network.apiKey"), file: code("config.json"),
+            logs: code("docker logs"), variable: code("MAGNITUDE_NETWORK_KEY"),
+          })}</p>
+          <label className="mt-5 block text-sm font-medium" htmlFor="network-access-key">{t("Network access key")}</label>
           <Input id="network-access-key" type="password" autoComplete="current-password" autoFocus spellCheck={false} value={key} onChange={event => setKey(event.target.value)} className="mt-1.5 font-mono" />
           {error && <ErrorNotice className="mt-4" title={error.title} description={error.description} />}
-          <Button type="submit" className="mt-5 w-full" disabled={!key.trim() || result.waiting}>Sign in</Button>
-        </> : <ErrorNotice className="mt-4" title="No key is set" description="Generate a key in Settings → Network, set network.apiKey in config.json, or set MAGNITUDE_NETWORK_KEY and restart Magnitude, then reload this page." />}
+          <Button type="submit" className="mt-5 w-full" disabled={!key.trim() || result.waiting}>{t("Sign in")}</Button>
+        </> : <ErrorNotice className="mt-4" title={t("No key is set")} description={t("Generate a key in Settings → Network, set network.apiKey in config.json, or set MAGNITUDE_NETWORK_KEY and restart Magnitude, then reload this page.")} />}
       </form>
     </div>
   </main>
@@ -88,33 +95,33 @@ export function useSignInRecheck(): Effect.Effect<boolean> {
 
 export type DisconnectWarning = "TurnOffNetworkAccess" | "RegenerateKey" | "StopRequiringKey" | "ChangeAddress" | "Restart"
 
-const warnings: Record<DisconnectWarning, { title: string; description: string; confirmLabel: string }> = {
+const warnings = (): Record<DisconnectWarning, { title: string; description: string; confirmLabel: string }> => ({
   TurnOffNetworkAccess: {
-    title: "Turn off network access?",
-    description: "This browser is connected over the network. The next time Magnitude restarts, including for an automatic update, remote access stops: this browser and every other device, app and agent lose access, and only someone on the computer running Magnitude can turn it back on.",
-    confirmLabel: "Turn off",
+    title: t("Turn off network access?"),
+    description: t("This browser is connected over the network. The next time Magnitude restarts, including for an automatic update, remote access stops: this browser and every other device, app and agent lose access, and only someone on the computer running Magnitude can turn it back on."),
+    confirmLabel: t("Turn off"),
   },
   RegenerateKey: {
-    title: "Regenerate the key?",
-    description: "When Magnitude restarts, the current key stops working. This browser will be signed out, and you’ll need the new key to sign in again.",
-    confirmLabel: "Regenerate",
+    title: t("Regenerate the key?"),
+    description: t("When Magnitude restarts, the current key stops working. This browser will be signed out, and you’ll need the new key to sign in again."),
+    confirmLabel: t("Regenerate"),
   },
   StopRequiringKey: {
-    title: "Stop requiring the key?",
-    description: "When Magnitude restarts, any device that can reach this computer can use it for inference without a key. Only do this on a network you trust. This browser still needs the key to sign in.",
-    confirmLabel: "Stop requiring",
+    title: t("Stop requiring the key?"),
+    description: t("When Magnitude restarts, any device that can reach this computer can use it for inference without a key. Only do this on a network you trust. This browser still needs the key to sign in."),
+    confirmLabel: t("Stop requiring"),
   },
   ChangeAddress: {
-    title: "Change the address?",
-    description: "When Magnitude restarts, it accepts connections only on the address you choose. This browser may not be able to reconnect.",
-    confirmLabel: "Change address",
+    title: t("Change the address?"),
+    description: t("When Magnitude restarts, it accepts connections only on the address you choose. This browser may not be able to reconnect."),
+    confirmLabel: t("Change address"),
   },
   Restart: {
-    title: "Restart Magnitude?",
-    description: "This browser will be disconnected while Magnitude restarts, then reconnects on its own.",
-    confirmLabel: "Restart",
+    title: t("Restart Magnitude?"),
+    description: t("This browser will be disconnected while Magnitude restarts, then reconnects on its own."),
+    confirmLabel: t("Restart"),
   },
-}
+})
 
 /**
  * Runs an action that can cut this browser off. From another device it first asks in an
@@ -123,7 +130,7 @@ const warnings: Record<DisconnectWarning, { title: string; description: string; 
 export function useDisconnectWarning(): { readonly warn: (warning: DisconnectWarning, action: () => void) => void; readonly dialog: ReactNode } {
   const { remote } = useRemoteAccess()
   const [pending, setPending] = useState<{ warning: DisconnectWarning; action: () => void } | null>(null)
-  const copy = pending === null ? null : warnings[pending.warning]
+  const copy = pending === null ? null : warnings()[pending.warning]
   return {
     warn: (warning, action) => remote ? setPending({ warning, action }) : action(),
     dialog: copy && <ConfirmDialog open onOpenChange={open => { if (!open) setPending(null) }} title={copy.title} description={copy.description}

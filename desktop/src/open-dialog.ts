@@ -1,5 +1,6 @@
 import type { OpenDialogOptions, OpenDialogReturnValue } from "electron"
 import { Effect, Option } from "effect"
+import { t } from "@magnitudedev/client-common/i18n"
 import { HostError, type OpenPathRequest } from "./desktop-rpc"
 
 /** The native open dialog for a request: one folder, on every desktop OS. */
@@ -13,5 +14,5 @@ export const openDialogOptions = (request: OpenPathRequest): OpenDialogOptions =
 export const chooseOpenPath = (show: (options: OpenDialogOptions) => Promise<Pick<OpenDialogReturnValue, "canceled" | "filePaths">>) =>
   (request: OpenPathRequest) => Effect.tryPromise({
     try: () => show(openDialogOptions(request)),
-    catch: () => new HostError({ message: "Magnitude couldn’t open the file dialog. Try again." }),
+    catch: () => new HostError({ message: t("Magnitude couldn’t open the file dialog. Try again.") }),
   }).pipe(Effect.map(result => ({ path: result.canceled ? Option.none<string>() : Option.fromNullable(result.filePaths[0]) })))

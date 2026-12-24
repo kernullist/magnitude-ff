@@ -1,3 +1,5 @@
+import { formattingLocale, t } from "@magnitudedev/client-common"
+
 /** The longest message the composer holds, in characters. */
 export const MESSAGE_CHARS = 1_048_576
 
@@ -8,7 +10,13 @@ export const MESSAGE_CHARS = 1_048_576
 export const pasteTooLong = (text: string, start: number, end: number, pasted: string): boolean =>
   text.length - (end - start) + pasted.length > MESSAGE_CHARS
 
+/** The notice of a refused paste, as it is kept and compared; `noticeText` is how it is shown. */
 export const PASTE_TOO_LONG = `That text is too long to paste into a message, which holds up to ${MESSAGE_CHARS.toLocaleString("en-US")} characters. Paste a shorter part of it.`
 
 /** The notice once the message is edited, a paste that fit included: a refused paste's notice no longer applies. */
 export const noticeAfterEdit = (notice: string | null): string | null => notice === PASTE_TOO_LONG ? null : notice
+
+/** A notice in the language shown. */
+export const noticeText = (notice: string | null): string | null => notice === PASTE_TOO_LONG
+  ? t("That text is too long to paste into a message, which holds up to {limit} characters. Paste a shorter part of it.", { limit: MESSAGE_CHARS.toLocaleString(formattingLocale()) })
+  : notice

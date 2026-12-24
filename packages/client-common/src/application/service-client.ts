@@ -2,6 +2,7 @@ import type { HttpClient } from "@effect/platform"
 import { Effect, Layer, Option, Stream } from "effect"
 import { MagnitudeClient, MagnitudeServiceStarter, ServiceStartFailed } from "@magnitudedev/sdk"
 import type { OwnedServiceState } from "@magnitudedev/sdk/desktop-host"
+import { t } from "../i18n"
 import type { ApplicationHost, HostShell } from "./host"
 
 type Settled = Exclude<OwnedServiceState, { readonly _tag: "Starting" }>
@@ -12,7 +13,7 @@ const settled = (service: Settled): Effect.Effect<void, ServiceStartFailed> => {
     case "Failed":
     case "CleanupFailed": return Effect.fail(new ServiceStartFailed({ message: service.message }))
     case "Stopping":
-    case "Stopped": return Effect.fail(new ServiceStartFailed({ message: "Magnitude stopped its service." }))
+    case "Stopped": return Effect.fail(new ServiceStartFailed({ message: t("Magnitude stopped its service.") }))
   }
 }
 
@@ -28,7 +29,7 @@ const ownerStarter = (application: HostShell["application"]): MagnitudeServiceSt
     Stream.runHead,
     Effect.mapError((error) => new ServiceStartFailed({ message: error.message })),
     Effect.flatMap(Option.match({
-      onNone: () => Effect.fail(new ServiceStartFailed({ message: "Magnitude stopped reporting its service." })),
+      onNone: () => Effect.fail(new ServiceStartFailed({ message: t("Magnitude stopped reporting its service.") })),
       onSome: settled,
     })),
     Stream.fromEffect,

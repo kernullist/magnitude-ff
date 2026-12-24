@@ -3,7 +3,7 @@ import { Option } from "effect"
 import type { LocalInferenceHardware, ModelLoadDevice, ModelOptimizationProgress, ModelResidency } from "@magnitudedev/sdk"
 import {
   modelOptimizationPendingIdle,
-  MEMORY_SHORTAGE_TITLE,
+  memoryShortageGeneralTitle,
   memoryShortageTitle,
   describeMemoryShortage,
   describeModelLoadFailure,
@@ -85,7 +85,7 @@ describe("memory shortage and stop wording", () => {
     expect(describeModelLoadFailure({
       _tag: "MemoryShortage", code: "memory_shortage", message: "private bytes", retryable: true,
       shortage: { _tag: "Blocked", requiredBytes: 30 * 2 ** 30, availableBytes: 24 * 2 ** 30 },
-    })).toBe(`${MEMORY_SHORTAGE_TITLE}. This model needs 32.3 GB and 25.8 GB is available. Quit apps you aren’t using, or choose a smaller model.`)
+    })).toBe(`${memoryShortageGeneralTitle()}. This model needs 32.3 GB and 25.8 GB is available. Quit apps you aren’t using, or choose a smaller model.`)
     expect(describeModelLoadFailure({
       _tag: "MemoryShortage", code: "memory_shortage", message: "private bytes", retryable: true,
       shortage: { _tag: "Blocked", requiredBytes: 12_701_536_596, availableBytes: 10_595_991_552, domain: "gpu_memory" },

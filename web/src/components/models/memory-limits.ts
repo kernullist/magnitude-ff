@@ -7,21 +7,20 @@ import {
   type MemoryLimitsSettings,
   type StoreMemoryLimit,
 } from "@magnitudedev/sdk"
-import { formatMemoryCapacity, orderedPhysicalMemoryDomains, useAgentClient } from "@magnitudedev/client-common"
+import { formatMemoryCapacity, orderedPhysicalMemoryDomains, serviceText, useAgentClient, t } from "@magnitudedev/client-common"
 import type { MachineMemoryLimitDomain, MachineMemoryLimitsProps } from "./parts"
 
 const GIB = 1024 ** 3
 const MIN_LIMIT_BYTES = 512 * 1024 ** 2
-const FALLBACK_MEMORY_LIMITS_ERROR = "Couldn’t update memory limits. Try again."
 
 export function memoryLimitsErrorMessage(result: Result.Result<unknown, unknown>): string | null {
   if (result.waiting || !Result.isFailure(result)) return null
   const refusal = Option.flatMap(Cause.failureOption(result.cause), error =>
     error instanceof ServerSettingsFailed && error.message.trim().length > 0
-      ? Option.some(error.message)
+      ? Option.some(serviceText(error.message))
       : Option.none(),
   )
-  return Option.getOrElse(refusal, () => FALLBACK_MEMORY_LIMITS_ERROR)
+  return Option.getOrElse(refusal, () => t("Couldn’t update memory limits. Try again."))
 }
 
 const platformOsLabel = (platform: LocalInferenceHardware["platform"]): string => {
@@ -133,7 +132,7 @@ export function buildMemoryLimitDomains(
       kind: "PhysicalDevice",
       label,
       shortLabel,
-      systemLabel: "display & system",
+      systemLabel: t("display & system"),
       totalBytes: domain.totalBytes,
       bounds,
       gpuIndex: index - 1,
@@ -158,9 +157,9 @@ export function buildMemoryLimitDomains(
       return {
         domainId: domain.memoryDomainId as string,
         kind: domain.kind,
-        label: isUnified ? "Unified memory" : "System RAM",
-        shortLabel: isUnified ? "Unified memory" : "System RAM",
-        systemLabel: `${osLabel} & other apps`,
+        label: isUnified ? t("Unified memory") : t("System RAM"),
+        shortLabel: isUnified ? t("Unified memory") : t("System RAM"),
+        systemLabel: t("{system} & other apps", { system: osLabel }),
         totalBytes: domain.totalBytes,
         bounds,
         appliedActive: true,
@@ -399,12 +398,12 @@ export function useMachineMemoryLimits(
 
   const customParts: string[] = []
   if (severalGpus && activeGpuMetas.length < gpuMetas.length) {
-    customParts.push(`${activeGpuMetas.length} of ${gpuMetas.length} GPUs`)
+    customParts.push(t("{active} of {total} GPUs", { active: activeGpuMetas.length, total: gpuMetas.length }))
   }
   for (const d of domains) {
     if (!d.active || !d.isCustom) continue
     if (d.kind === "UnifiedMemory") {
-      customParts.push(`${d.configuredMaxGb} GB max`)
+      customParts.push(t("{size} GB max", { size: d.configuredMaxGb }))
     } else if (d.kind === "PhysicalDevice") {
       const label = severalGpus ? `GPU ${(d.gpuIndex ?? 0) + 1}` : d.shortLabel
       customParts.push(`${label} ${d.configuredMaxGb} GB`)
@@ -415,19 +414,19 @@ export function useMachineMemoryLimits(
   if (customParts.length === 0 && hasAppliedReserve) {
     const hostMeta = metas.find(m => m.kind !== "PhysicalDevice")
     if (hostMeta?.appliedReserveBytes) {
-      customParts.push(`Keep ${formatMemoryCapacity(hostMeta.appliedReserveBytes)} free`)
+      customParts.push(t("Keep {size} free", { size: formatMemoryCapacity(hostMeta.appliedReserveBytes) }))
     } else {
-      customParts.push("Custom")
+      customParts.push(t("Custom"))
     }
   }
 
-  const collapsedSummary = customParts.length === 0 ? "Automatic" : customParts.join(" · ")
+  const collapsedSummary = customParts.length === 0 ? t("Automatic") : customParts.join(" · ")
   const pending = memoryMutation.waiting || gpuMutation.waiting
   const error = memoryLimitsErrorMessage(memoryMutation) ?? memoryLimitsErrorMessage(gpuMutation)
 
   return {
     severalGpus,
-    disclosureLabel: severalGpus ? "GPUs & memory" : "Memory limits",
+    disclosureLabel: severalGpus ? t("GPUs & memory") : t("Memory limits"),
     collapsedSummary,
     customized,
     domains,

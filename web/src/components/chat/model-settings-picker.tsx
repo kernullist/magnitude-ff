@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react"
 import { Popover } from "@base-ui/react/popover"
+import { t } from "@magnitudedev/client-common"
 import { CaretDownIcon } from "@phosphor-icons/react"
 import { NamedLogo, labForName } from "../model-logo"
 import { ModelPickerOption, ModelSearch, matchesModelSearch, sortPickerModels, stepModelRows, type PickerModel } from "./model-picker"
@@ -24,17 +25,17 @@ export function ModelSettingsPicker({ models, model, onModel }: {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") stepModelRows(event, list.current)
   }
   return <Popover.Root open={open} onOpenChange={next => { setOpen(next); if (!next) setSearch("") }}>
-    <Popover.Trigger aria-label={`Model to set: ${model?.name ?? "none chosen"}`} className="model-settings-trigger">
+    <Popover.Trigger aria-label={model ? t("Model to set: {name}", { name: model.name }) : t("Model to set: none chosen")} className="model-settings-trigger">
       {model && <NamedLogo name={model.model.name} lab={labForName(model.model.name)} className="size-3 shrink-0" />}
-      <span className="min-w-0 flex-1 truncate text-left">{model?.name ?? "Choose a model"}</span>
+      <span className="min-w-0 flex-1 truncate text-left">{model?.name ?? t("Choose a model")}</span>
       <CaretDownIcon aria-hidden="true" className="size-4 shrink-0 text-slate-500 dark:text-slate-400" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner side="bottom" align="end" sideOffset={6} className="isolate z-50">
         <Popover.Popup ref={popup} initialFocus={popup} className="chat-popover w-[25rem] max-w-[calc(100vw-2rem)]" onKeyDown={onKeyDown}>
           <ModelSearch value={search} onChange={setSearch} onPickFirst={() => { if (shown[0]) pick(shown[0].model.id) }} />
-          <div ref={list} role="listbox" aria-label="Model to set" className="chat-popover-list">
-            {shown.length === 0 && <p className="px-2 py-1.5 text-slate-500">No models match.</p>}
+          <div ref={list} role="listbox" aria-label={t("Model to set")} className="chat-popover-list">
+            {shown.length === 0 && <p className="px-2 py-1.5 text-slate-500">{t("No models match.")}</p>}
             {shown.map(entry => (
               <ModelPickerOption key={entry.model.id} entry={entry} current={entry.model.id === model?.model.id}
                 onSelect={picked => pick(picked.id)} />

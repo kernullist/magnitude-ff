@@ -1,6 +1,7 @@
 import { Effect, Option, Schema, Stream } from "effect"
 import { ApplicationSnapshot } from "@magnitudedev/sdk/desktop-host"
 import { ApplicationHostFailed, HostAction, ModelTrayPresentation, type ApplicationHost } from "@magnitudedev/client-common"
+import { t } from "@magnitudedev/client-common/i18n"
 import { renderApplication } from "@magnitudedev/web/run"
 import { OpenPathResult, type DesktopApi } from "./desktop-rpc"
 
@@ -9,7 +10,7 @@ const bridge: DesktopApi = window.__magnitudeDesktop
 
 const failure = (error: unknown) => {
   const decoded = Schema.decodeUnknownEither(Schema.Struct({ message: Schema.String }))(error)
-  return new ApplicationHostFailed({ message: decoded._tag === "Right" ? decoded.right.message : "Magnitude could not complete this action. Try again or check Settings." })
+  return new ApplicationHostFailed({ message: decoded._tag === "Right" ? decoded.right.message : t("Magnitude could not complete this action. Try again or check Settings.") })
 }
 const call = <A,>(action: () => Promise<A>) => Effect.tryPromise({ try: action, catch: failure })
 const observe = <A, I>(schema: Schema.Schema<A, I>, subscribe: (value: (encoded: I) => void, error: (message: string) => void) => () => void) =>
@@ -28,6 +29,10 @@ const host: ApplicationHost = {
     read: call(() => bridge.getAppearance()),
     save: preference => call(() => bridge.setAppearance(preference)),
   },
+  language: {
+    read: call(() => bridge.getLanguage()),
+    save: preference => call(() => bridge.setLanguage(preference)),
+  },
   shell: Option.some({
     actions: observe(HostAction, bridge.actions),
     presentModel: value => call(() => bridge.presentModel(Schema.encodeSync(ModelTrayPresentation)(value))),
@@ -35,7 +40,7 @@ const host: ApplicationHost = {
     retryService: call(() => bridge.retry()),
     chooseOpenPath: request => call(() => bridge.chooseOpenPath({ title: request.title, ...Option.match(request.defaultPath, { onNone: () => ({}), onSome: defaultPath => ({ defaultPath }) }) })).pipe(
       Effect.flatMap(Schema.decodeUnknown(OpenPathResult)),
-      Effect.mapError(error => error instanceof ApplicationHostFailed ? error : new ApplicationHostFailed({ message: "The file dialog returned an unexpected result." })),
+      Effect.mapError(error => error instanceof ApplicationHostFailed ? error : new ApplicationHostFailed({ message: t("The file dialog returned an unexpected result.") })),
       Effect.map(result => result.path),
     ),
     application: observe(ApplicationSnapshot, bridge.observe),
@@ -44,7 +49,7 @@ const host: ApplicationHost = {
 
 const firstSnapshot = observe(ApplicationSnapshot, bridge.observe).pipe(
   Stream.runHead,
-  Effect.flatMap(Option.match({ onNone: () => Effect.fail(new ApplicationHostFailed({ message: "Magnitude's service state is unavailable." })), onSome: Effect.succeed })),
+  Effect.flatMap(Option.match({ onNone: () => Effect.fail(new ApplicationHostFailed({ message: t("Magnitude's service state is unavailable.") })), onSome: Effect.succeed })),
 )
 
 renderApplication({ host, origin: Effect.map(firstSnapshot, snapshot => snapshot.endpoint), navigation: "memory", canSignIn: false, reconnect: "Automatic" })

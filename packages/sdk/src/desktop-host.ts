@@ -16,6 +16,9 @@ export {
 
 export const AppearancePreference = Schema.Literal("system", "light", "dark")
 export type AppearancePreference = typeof AppearancePreference.Type
+/** The language the app's own text is shown in. */
+export const LanguagePreference = Schema.Literal("system", "en", "ko")
+export type LanguagePreference = typeof LanguagePreference.Type
 
 export const ApplicationUpdateAction = Schema.Literal("status", "check", "download", "install", "discard", "pin", "unpin")
 export type ApplicationUpdateAction = typeof ApplicationUpdateAction.Type

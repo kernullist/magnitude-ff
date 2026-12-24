@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { Option } from "effect"
 import { Result, useAtomValue } from "@effect-atom/atom-react"
 import { CountryCodeSchema, type LocalModel, type RecommendedModel, type RoomShortfall } from "@magnitudedev/sdk"
-import { startingChoices, useAgentClient, useLocalInferenceHardware, useLocalModels, type ServingMemory } from "@magnitudedev/client-common"
+import { startingChoices, useAgentClient, useLocalInferenceHardware, useLocalModels, type ServingMemory, t } from "@magnitudedev/client-common"
 import { hardwareBenchmarkView, type HardwareBenchmarkView } from "./benchmark"
 import { offeredFromRecommendation, runnableFamily } from "./data"
 import type { OfferedModel } from "./expanding-model"
@@ -56,13 +56,13 @@ export const recommendedForYourMachine = (offered: readonly OfferedRecommendatio
   const belowFloor = choices.length > 0 && !speedUnknown && !choices.some(entry => entry.recommendation.meetsTarget)
   return choices.map((entry, index) => {
     const have = entry.model.quants.find(quant => owned.has(quant.key))
-    const ownedNote = have ? (have.bits > 0 ? `You have the ${have.bits}-bit quant` : `You have ${have.name}`) : undefined
+    const ownedNote = have ? (have.bits > 0 ? t("You have the {bits}-bit quant", { bits: have.bits }) : t("You have {quant}", { quant: have.name })) : undefined
     return {
       model: entry.model,
       note: ownedNote
-        ?? (speedUnknown ? (index === 0 ? "Fits this computer; its speed can’t be measured here" : undefined)
-          : belowFloor ? (index === 0 ? "Fastest on this computer" : undefined)
-          : index === 0 ? "Smartest that runs well here" : entry === fastest ? "Fastest" : undefined),
+        ?? (speedUnknown ? (index === 0 ? t("Fits this computer; its speed can’t be measured here") : undefined)
+          : belowFloor ? (index === 0 ? t("Fastest on this computer") : undefined)
+          : index === 0 ? t("Smartest that runs well here") : entry === fastest ? t("Fastest") : undefined),
     }
   })
 }

@@ -20,6 +20,7 @@ describe("memoryLimits config schema and helpers", () => {
       autoDownloadUpdates: Option.none(),
       pinnedVersion: Option.none(),
       appearance: Option.none(),
+      language: Option.none(),
       modelsDirectory: Option.none(),
       devices: Option.none(),
       modelIdleTimeoutMinutes: Option.none(),

@@ -1,18 +1,25 @@
 import { Effect, Option, Schema } from "effect"
-import { AppearancePreference } from "@magnitudedev/sdk/desktop-host"
-import { ApplicationHostFailed, type ApplicationHost } from "@magnitudedev/client-common"
+import { AppearancePreference, LanguagePreference } from "@magnitudedev/sdk/desktop-host"
+import { ApplicationHostFailed, t, type ApplicationHost } from "@magnitudedev/client-common"
 import { renderApplication } from "../run"
 
 const APPEARANCE_KEY = "magnitude:appearance"
+const LANGUAGE_KEY = "magnitude:language"
 
 /** A browser keeps the viewer's preferences; everything about the server comes from ACN. */
 const host: ApplicationHost = {
   window: Option.none(),
   appearance: {
-    read: Effect.try({ try: () => window.localStorage.getItem(APPEARANCE_KEY), catch: () => new ApplicationHostFailed({ message: "The saved appearance could not be read." }) }).pipe(
+    read: Effect.try({ try: () => window.localStorage.getItem(APPEARANCE_KEY), catch: () => new ApplicationHostFailed({ message: t("The saved appearance could not be read.") }) }).pipe(
       Effect.map(value => Schema.is(AppearancePreference)(value) ? value : "system" as const),
     ),
-    save: preference => Effect.try({ try: () => window.localStorage.setItem(APPEARANCE_KEY, preference), catch: () => new ApplicationHostFailed({ message: "The appearance could not be saved in this browser." }) }),
+    save: preference => Effect.try({ try: () => window.localStorage.setItem(APPEARANCE_KEY, preference), catch: () => new ApplicationHostFailed({ message: t("The appearance could not be saved in this browser.") }) }),
+  },
+  language: {
+    read: Effect.try({ try: () => window.localStorage.getItem(LANGUAGE_KEY), catch: () => new ApplicationHostFailed({ message: t("The saved language could not be read.") }) }).pipe(
+      Effect.map(value => Schema.is(LanguagePreference)(value) ? value : "system" as const),
+    ),
+    save: preference => Effect.try({ try: () => window.localStorage.setItem(LANGUAGE_KEY, preference), catch: () => new ApplicationHostFailed({ message: t("The language could not be saved in this browser.") }) }),
   },
   shell: Option.none(),
 }

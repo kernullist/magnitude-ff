@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { Effect } from "effect"
+import { t } from "@magnitudedev/client-common"
 import { createLowlight } from "lowlight"
 import bash from "highlight.js/lib/languages/bash"
 import c from "highlight.js/lib/languages/c"
@@ -89,8 +90,10 @@ const labels: Readonly<Record<string, string>> = {
   txt: "Text",
   plaintext: "Text",
 }
-export const codeLanguageLabel = (language: string) =>
-  labels[language.toLowerCase()] ?? (language || "Text")
+export const codeLanguageLabel = (language: string) => {
+  const label = labels[language.toLowerCase()] ?? (language || "Text")
+  return label === "Text" ? t("Text@@language") : label
+}
 
 type SyntaxNode = ReturnType<typeof highlighter.highlight>["children"][number]
 const syntaxNodes = (nodes: readonly SyntaxNode[]): ReactNode =>

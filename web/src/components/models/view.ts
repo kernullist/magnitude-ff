@@ -1,4 +1,5 @@
 import type { FitPlacementPhrase } from "@magnitudedev/client-common"
+import { t } from "@magnitudedev/client-common"
 import type { DrafterTarget } from "@magnitudedev/sdk"
 import type { HardwarePhoto } from "../hardware-photos"
 
@@ -11,6 +12,12 @@ export interface PlacementTier {
 }
 
 export type PlacementPhrase = FitPlacementPhrase
+
+/** The phrase in the language shown; the phrase itself stays data, which is what to compare. */
+export const placementPhraseText = (phrase: PlacementPhrase): string => {
+  const gpus = /^Fits across (\d+) GPUs$/.exec(phrase)?.[1]
+  return gpus !== undefined ? t("Fits across {count} GPUs", { count: gpus }) : t(phrase as Exclude<PlacementPhrase, `Fits across ${number} GPUs`>)
+}
 
 /** Per-GPU weight/memory allocation share for a multi-GPU placement. */
 export interface GpuSplitSlice {

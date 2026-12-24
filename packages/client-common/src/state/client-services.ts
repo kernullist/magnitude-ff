@@ -1,3 +1,4 @@
+import { t } from "../i18n"
 import { ApplicationSession, ApplicationSessionLive } from "../application/session"
 import { ApplicationHost, ApplicationHostFailed } from "../application/host"
 import { ApplicationRouter, ApplicationRouterLocation, ApplicationRouterMemory } from "../application/router"
@@ -50,7 +51,11 @@ export const hostlessApplication: ApplicationHost = {
   window: Option.none(),
   appearance: {
     read: Effect.succeed("system"),
-    save: () => Effect.fail(new ApplicationHostFailed({ message: "Appearance can't be saved here." })),
+    save: () => Effect.fail(new ApplicationHostFailed({ message: t("Appearance can't be saved here.") })),
+  },
+  language: {
+    read: Effect.succeed("system"),
+    save: () => Effect.fail(new ApplicationHostFailed({ message: t("The language can't be saved here.") })),
   },
   shell: Option.none(),
 }
