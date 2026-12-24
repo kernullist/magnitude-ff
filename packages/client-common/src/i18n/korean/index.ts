@@ -4,6 +4,7 @@ import { common } from "./common"
 import { components } from "./components"
 import { desktop } from "./desktop"
 import { models } from "./models"
+import { panel } from "./panel"
 import { shared } from "./shared"
 
 export const korean = { ...common, ...app, ...components, ...models, ...chat, ...shared, ...desktop }
