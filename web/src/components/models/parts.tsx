@@ -50,12 +50,12 @@ export const labByName = (name: string | null) => name === null ? undefined : mo
 
 /** What to say for a quant with no speed yet: measuring, or its assessment outcome. */
 export const fitLabel = (quant: QuantView) => {
-  if (quant.measuring) return "Measuring…"
+  if (quant.measuring) return t("Measuring…")
   switch (quant.assessmentStatus) {
-    case "Fits": return "Speed unavailable"
-    case "DoesNotFit": return "Doesn’t fit"
-    case "Unsupported": return "Unsupported"
-    case "Unassessed": return "Not assessed"
+    case "Fits": return t("Speed unavailable")
+    case "DoesNotFit": return t("Doesn’t fit")
+    case "Unsupported": return t("Unsupported")
+    case "Unassessed": return t("Not assessed")
   }
 }
 

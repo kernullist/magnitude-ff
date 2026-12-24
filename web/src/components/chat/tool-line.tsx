@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react"
 import { Option } from "effect"
 import { useAtomValue, Result } from "@effect-atom/atom-react"
 import type { BlobId, ContentBlock, SessionId, StoredFile, ToolCallEntry } from "@magnitudedev/sdk"
-import { editDiff, editLineCounts, printedOutput, resolvedFileChange, toolLine, useAgentClient, type ToolKind, type ToolLine } from "@magnitudedev/client-common"
+import { editDiff, editLineCounts, formattingLocale, printedOutput, t, resolvedFileChange, toolLine, useAgentClient, type ToolKind, type ToolLine } from "@magnitudedev/client-common"
 import {
   CaretRightIcon,
   SidebarSimpleIcon,
@@ -83,14 +83,14 @@ function FullOutput({ sessionId, blobId }: { sessionId: SessionId; blobId: BlobI
 function OutputPage({ sessionId, blobId, offset, last, more }: { sessionId: SessionId; blobId: BlobId; offset: number; last: boolean; more: () => void }) {
   const client = useAgentClient()
   const page = useAtomValue(client.Session.ReadToolOutput({ sessionId, blobId, offset, limit: OUTPUT_PAGE_LINES })).result
-  if (Result.isInitial(page)) return <p className="chat-tool-note">Loading the full output…</p>
-  if (Result.isFailure(page)) return <p className="chat-tool-note">The full output could not be loaded.</p>
+  if (Result.isInitial(page)) return <p className="chat-tool-note">{t("Loading the full output…")}</p>
+  if (Result.isFailure(page)) return <p className="chat-tool-note">{t("The full output could not be loaded.")}</p>
   const shown = Math.min(offset + OUTPUT_PAGE_LINES, page.value.totalLines)
   return <>
     <pre className="chat-tool-output chat-tool-output-whole">{printedOutput(page.value.text)}</pre>
     {last && shown < page.value.totalLines && (
       <button type="button" className="chat-tool-open" onClick={more}>
-        Show more ({shown.toLocaleString()} of {page.value.totalLines.toLocaleString()} lines shown)
+        {t("Show more ({shown} of {total} lines shown)", { shown: shown.toLocaleString(formattingLocale()), total: page.value.totalLines.toLocaleString(formattingLocale()) })}
       </button>
     )}
   </>
@@ -99,7 +99,7 @@ function OutputPage({ sessionId, blobId, offset, last, more }: { sessionId: Sess
 const COMMAND_TAIL_LINES = 20
 
 const storedFileLabel = (file: StoredFile): string =>
-  Option.getOrElse(file.name, () => file.mediaType.startsWith("image/") ? "image" : file.id)
+  Option.getOrElse(file.name, () => file.mediaType.startsWith("image/") ? t("image") : file.id)
 
 /**
  * A command's text block: its last lines, under a line standing for the ones collapsed above them. Showing all puts
@@ -122,8 +122,8 @@ function CommandTextBlock({ block, sessionId }: { block: Extract<ContentBlock, {
   const collapsed = lines.length - tail.length
   const showExpand = collapsed > 0 || savedFile !== undefined
   const expandLabel = savedFile !== undefined
-    ? (savedTruncated ? "[Output truncated — show saved partial output]" : "[Output truncated — show full saved output]")
-    : `[… ${collapsed.toLocaleString()} ${collapsed === 1 ? "line" : "lines"} collapsed, show all]`
+    ? (savedTruncated ? t("[Output truncated — show saved partial output]") : t("[Output truncated — show full saved output]"))
+    : collapsed === 1 ? t("[… 1 line collapsed, show all]") : t("[… {count} lines collapsed, show all]", { count: collapsed.toLocaleString(formattingLocale()) })
   return (
     <pre className="chat-tool-output chat-tool-output-whole">
       {showExpand && (
@@ -132,7 +132,7 @@ function CommandTextBlock({ block, sessionId }: { block: Extract<ContentBlock, {
         </button>
       )}
       {tail.join("\n")}
-      {!showExpand && truncated && "\n[Output truncated]"}
+      {!showExpand && truncated && `\n${t("[Output truncated]")}`}
     </pre>
   )
 }
@@ -150,10 +150,10 @@ function TextBlockView({ block, sessionId }: { block: Extract<ContentBlock, { _t
       {block.text.length > 0 && <pre className="chat-tool-output">{block.text}</pre>}
       {savedFile && (
         <button type="button" className="chat-tool-open" onClick={() => setFull(true)}>
-          {Option.exists(savedFile.truncated, Boolean) ? "Show saved partial output" : "Show full output"}
+          {Option.exists(savedFile.truncated, Boolean) ? t("Show saved partial output") : t("Show full output")}
         </button>
       )}
-      {!savedFile && truncated && <p className="chat-tool-note">Output truncated.</p>}
+      {!savedFile && truncated && <p className="chat-tool-note">{t("Output truncated.")}</p>}
     </>
   )
 }
@@ -232,7 +232,7 @@ function ToolDetailsView({
         const isCommand = Option.exists(outcome.details, (d) => d._tag === "command") || call.name === "shell"
         return (
           <>
-            <p className="chat-tool-note">{Option.isSome(call.started) ? "Stopped before it finished." : "Not run."}</p>
+            <p className="chat-tool-note">{Option.isSome(call.started) ? t("Stopped before it finished.") : t("Not run.")}</p>
             {Option.isSome(outcome.content) && (
               <ContentBlocksView blocks={outcome.content.value} sessionId={sessionId} openBlob={openBlob} command={isCommand} />
             )}

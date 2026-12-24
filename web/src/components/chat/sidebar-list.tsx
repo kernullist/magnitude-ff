@@ -3,7 +3,7 @@ import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Popover } from "@base-ui/react/popover"
 import { Option } from "effect"
 import type { ApplicationPage, MainPage } from "@magnitudedev/client-common"
-import { selectedSession, sessionDraft, useAgentClient } from "@magnitudedev/client-common"
+import { selectedSession, sessionDraft, t, useAgentClient } from "@magnitudedev/client-common"
 import { SESSION_TITLE_MAX_LENGTH, type SessionPage } from "@magnitudedev/sdk"
 import { CircleNotchIcon, DotsThreeIcon, FolderIcon, FolderOpenIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react"
 import { useServerHomeDirectory, useServerPlatform } from "../../session"
@@ -86,7 +86,7 @@ function Row({ session, hidden, current, reading, open }: { session: RecentChat;
       {editing !== null ? (
         <input
           autoFocus
-          aria-label="Chat name"
+          aria-label={t("Chat name")}
           maxLength={SESSION_TITLE_MAX_LENGTH}
           className="chat-list-rename"
           value={editing}
@@ -101,24 +101,24 @@ function Row({ session, hidden, current, reading, open }: { session: RecentChat;
         <button type="button" className="chat-list-title" title={session.title} onClick={open} aria-current={current ? "page" : undefined}>
           <span className="min-w-0 flex-1 truncate">{session.title}</span>
           <span className="chat-list-status">
-            {status === "working" && <CircleNotchIcon role="img" aria-label="In progress" size={15} weight="bold" className="motion-safe:animate-spin" />}
-            {status === "unread" && <span role="img" aria-label="Unread reply" className="size-1.5 rounded-full bg-[var(--signal)]" />}
+            {status === "working" && <CircleNotchIcon role="img" aria-label={t("In progress")} size={15} weight="bold" className="motion-safe:animate-spin" />}
+            {status === "unread" && <span role="img" aria-label={t("Unread reply")} className="size-1.5 rounded-full bg-[var(--signal)]" />}
           </span>
         </button>
       )}
       {editing === null && (
         <Popover.Root open={menu} onOpenChange={setMenu}>
-          <Popover.Trigger aria-label={`Options for ${session.title}`} className="chat-list-more">
+          <Popover.Trigger aria-label={t("Options for {title}", { title: session.title })} className="chat-list-more">
             <DotsThreeIcon weight="bold" />
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Positioner side="bottom" align="end" sideOffset={4} className="isolate z-50">
               <Popover.Popup role="menu" className="chat-list-menu">
                 <button type="button" role="menuitem" onClick={() => { setMenu(false); setEditing(session.title) }}>
-                  <PencilSimpleIcon /> Rename
+                  <PencilSimpleIcon /> {t("Rename")}
                 </button>
                 <button type="button" role="menuitem" className="chat-list-danger" onClick={() => { setMenu(false); setConfirming(true) }}>
-                  <TrashIcon /> Delete
+                  <TrashIcon /> {t("Delete")}
                 </button>
               </Popover.Popup>
             </Popover.Positioner>
@@ -128,9 +128,9 @@ function Row({ session, hidden, current, reading, open }: { session: RecentChat;
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Delete this chat?"
-        description={`“${session.title}” and its messages will be deleted. Files the agent changed stay as they are.`}
-        confirmLabel="Delete"
+        title={t("Delete this chat?")}
+        description={t("“{title}” and its messages will be deleted. Files the agent changed stay as they are.", { title: session.title })}
+        confirmLabel={t("Delete")}
         destructive
         onConfirm={() => {
           remove({ sessionId: session.id })
@@ -167,11 +167,11 @@ function ChatList({ page, navigate, onNavigate, covered }: { page: MainPage; cov
     if (query || value?.trim()) list.current?.scrollTo(0, 0)
   }
   const searching = search !== null
-  const label = searching ? "Close search" : "Search recent chats"
+  const label = searching ? t("Close search") : t("Search recent chats")
   const header = (
     <div className="workspace-caption">
       {searching ? (
-        <input autoFocus type="search" aria-label="Search recent chats" placeholder="Search chats" value={search}
+        <input autoFocus type="search" aria-label={t("Search recent chats")} placeholder={t("Search chats")} value={search}
           onChange={event => updateSearch(event.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
@@ -183,7 +183,7 @@ function ChatList({ page, navigate, onNavigate, covered }: { page: MainPage; cov
             }
             if (event.key === "Enter" && query) list.current?.querySelector<HTMLButtonElement>(".chat-list-title")?.click()
           }} />
-      ) : <span>Recent chats</span>}
+      ) : <span>{t("Recent chats")}</span>}
       <ActionTooltip label={label} side="right" trigger={
         <button ref={toggle} type="button" className="workspace-icon" aria-label={label}
           onClick={() => updateSearch(searching ? null : "")}>
@@ -206,7 +206,7 @@ function ChatList({ page, navigate, onNavigate, covered }: { page: MainPage; cov
         navigate={navigate}
         onNavigate={() => { if (searching) updateSearch(null); onNavigate?.() }}
       />
-      {query && <p role="status" className="chat-search-empty">No matching chats</p>}
+      {query && <p role="status" className="chat-search-empty">{t("No matching chats")}</p>}
     </div>
   )
 }
@@ -228,7 +228,7 @@ function ChatListPages({ header, query, active, focused, offset, remainingPages,
   const listed = useAtomValue(client.Session.ListSessions({ offset, limit: PAGE })).result
   if (offset === 0) {
     if (Result.isInitial(listed)) return <ChatListSkeleton />
-    if (Result.isFailure(listed)) return <p className="chat-list-empty">Couldn’t load chats.</p>
+    if (Result.isFailure(listed)) return <p className="chat-list-empty">{t("Couldn’t load chats.")}</p>
     if (!Result.isSuccess(listed) || listed.value.sessions.length === 0) return null
   }
   const seen = new Set(accumulated.map((item) => item.id))
@@ -347,14 +347,14 @@ function GroupedChatList({ header, sessions, query, active, focused, hasMore, lo
                   : <FolderOpenIcon size={13} className="shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 flex-1 truncate">{group.label}</span>
                 {isCollapsed && anyWorking && (
-                  <CircleNotchIcon role="img" aria-label="In progress" size={13} weight="bold" className="shrink-0 text-[var(--quiet)] motion-safe:animate-spin" />
+                  <CircleNotchIcon role="img" aria-label={t("In progress")} size={13} weight="bold" className="shrink-0 text-[var(--quiet)] motion-safe:animate-spin" />
                 )}
               </button>
-              <ActionTooltip label={`New chat in ${group.label}`} side="right" trigger={
+              <ActionTooltip label={t("New chat in {folder}", { folder: group.label })} side="right" trigger={
                 <button
                   type="button"
                   className="chat-folder-new"
-                  aria-label={`New chat in ${group.label}`}
+                  aria-label={t("New chat in {folder}", { folder: group.label })}
                   onClick={() => startInFolder(group.cwd)}
                 >
                   <PlusIcon size={13} weight="bold" />

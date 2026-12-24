@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Option } from "effect"
 import { Popover } from "@base-ui/react/popover"
 import { CheckIcon, FolderOpenIcon } from "@phosphor-icons/react"
+import { t } from "@magnitudedev/client-common"
 import { FolderPicker, choosePath, useNativeOpenPath } from "../folder-picker"
 import { displayFolderPath, folderLabel, recentFoldersOf, sameFolder } from "./folder"
 
@@ -30,7 +31,7 @@ export function SessionFolderPicker({
   const folders = recentFoldersOf(recentSessions, cwd, homeDirectory, platform)
   const browse = choosePath(
     native,
-    { title: "Choose working folder", defaultPath: Option.some(cwd) },
+    { title: t("Choose working folder"), defaultPath: Option.some(cwd) },
     onChoose,
     () => setBrowsing(true),
   )
@@ -42,14 +43,14 @@ export function SessionFolderPicker({
           type="button"
           className="workspace-welcome-folder"
           title={fullPath}
-          aria-label={`Working folder: ${label}`}
+          aria-label={t("Working folder: {folder}", { folder: label })}
         >
           {label}
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="center" sideOffset={8} className="isolate z-50">
             <Popover.Popup className="chat-popover w-64">
-              <div className="chat-popover-list" role="listbox" aria-label="Working folders">
+              <div className="chat-popover-list" role="listbox" aria-label={t("Working folders")}>
                 {folders.map((folder) => {
                   const active = sameFolder(folder, cwd, homeDirectory, platform)
                   const name = folderLabel(folder, homeDirectory, platform)
@@ -84,7 +85,7 @@ export function SessionFolderPicker({
                 >
                   <span className="chat-popover-row">
                     <FolderOpenIcon aria-hidden="true" className="size-4 shrink-0 opacity-75" />
-                    <span>Choose folder…</span>
+                    <span>{t("Choose folder…")}</span>
                   </span>
                 </button>
               </div>
@@ -96,9 +97,9 @@ export function SessionFolderPicker({
         open={browsing}
         onOpenChange={setBrowsing}
         initialPath={Option.some(cwd)}
-        title="Choose working folder"
-        description="Relative paths and searches for this chat will start in this folder."
-        confirmLabel="Use folder"
+        title={t("Choose working folder")}
+        description={t("Relative paths and searches for this chat will start in this folder.")}
+        confirmLabel={t("Use folder")}
         onChoose={onChoose}
       />
     </>

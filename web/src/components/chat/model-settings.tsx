@@ -11,6 +11,7 @@ import {
   reasoningLevels,
   type SessionRequestSettings,
   localModelResidency,
+  t,
   useAgentClient,
 } from "@magnitudedev/client-common"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select"
@@ -49,14 +50,15 @@ function DefaultPermissions() {
   const save = useAtomSet(Configuration.SetDefaultChatMode)
   const saving = useAtomValue(Configuration.SetDefaultChatMode)
   const error = errorText(current) ?? (!saving.waiting && errorText(saving))
+  const options = permissionOptions()
   return <SettingsGroup>
-    <SettingsRow label="Default permissions" hint="Applies to new chats. You can change permissions in each chat."
+    <SettingsRow label={t("Default permissions")} hint={t("Applies to new chats. You can change permissions in each chat.")}
       alert={error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
       control={Result.isSuccess(current) && (
-        <Select items={permissionOptions} value={current.value} disabled={saving.waiting}
+        <Select items={options} value={current.value} disabled={saving.waiting}
           onValueChange={mode => { if (mode && mode !== current.value) save({ mode }) }}>
-          <SelectTrigger aria-label="Default permissions" className="w-44 text-[13px]"><SelectValue /></SelectTrigger>
-          <SelectContent>{permissionOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          <SelectTrigger aria-label={t("Default permissions")} className="w-44 text-[13px]"><SelectValue /></SelectTrigger>
+          <SelectContent>{options.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
         </Select>
       )} />
   </SettingsGroup>
@@ -82,7 +84,7 @@ function PerModelSettings({ onOpenModels, initialModel }: ChatSettingsProps) {
   const [chosen, setChosen] = useState<string | undefined>(undefined)
   // The model on show, so the default stays put when another model loads or a list refresh reorders the picker.
   const shown = useRef<string | undefined>(undefined)
-  if (Result.isFailure(result) || Result.isFailure(savedResult)) return <ErrorNotice title="Couldn’t read chat settings" description={errorText(Result.isFailure(result) ? result : savedResult) ?? "Try again."} />
+  if (Result.isFailure(result) || Result.isFailure(savedResult)) return <ErrorNotice title={t("Couldn’t read chat settings")} description={errorText(Result.isFailure(result) ? result : savedResult) ?? t("Try again.")} />
   if (chatModelsPending({ servable: result, local, defaults: savedResult, models })) return <ChatModelSettingsSkeleton />
   if (!Result.isSuccess(result) || !Result.isSuccess(savedResult)) return null
   const saved = savedResult.value
@@ -94,19 +96,19 @@ function PerModelSettings({ onOpenModels, initialModel }: ChatSettingsProps) {
       name: nameOf(entry),
       context: contextFor(entry),
       loaded: found !== undefined && Option.exists(localModelResidency(found), (residency) => residency._tag === "Ready"),
-      note: ServingModelId.make(entry.id) in saved ? "Custom settings" : null,
+      note: ServingModelId.make(entry.id) in saved ? t("Custom settings") : null,
     }
   }))
   const targeted = initialModel === undefined ? undefined : models.find(entry => localFor(entry.id)?.modelId === initialModel)?.id
   // A shortcut to a model chat can't use now (it stopped fitting or went away since): say so instead of opening
   // another model's settings, which could then be edited by mistake.
   if (initialModel !== undefined && targeted === undefined && chosen === undefined && pickerModels.length > 0) return <SettingsGroup>
-    <SettingsRow label="Model defaults" hint="This model is unavailable in Chat. Choose another model to edit its defaults."
+    <SettingsRow label={t("Model defaults")} hint={t("This model is unavailable in Chat. Choose another model to edit its defaults.")}
       control={<ModelSettingsPicker models={pickerModels} model={undefined} onModel={setChosen} />} />
   </SettingsGroup>
   const current = pickerModels.find(entry => entry.model.id === (chosen ?? targeted ?? shown.current)) ?? pickerModels[0]
   const model = current?.model
-  if (!current || !model) return <p className="mt-4 text-sm text-slate-500">Download a model to set its chat defaults.</p>
+  if (!current || !model) return <p className="mt-4 text-sm text-slate-500">{t("Download a model to set its chat defaults.")}</p>
   shown.current = model.id
   const localModel = localFor(model.id)
   const limit = contextLimitFor(model)
@@ -174,19 +176,19 @@ function ModelSettings({ model, saved, picker }: { model: InferenceModel; saved:
   return <>
     <SettingsRow
       label={<span className="inline-flex flex-wrap items-center gap-x-3">
-        Model defaults
+        {t("Model defaults")}
         <span role="status" className="inline-flex items-center gap-1 text-xs font-normal text-slate-500 dark:text-slate-400">
           {status === "Saved" && <CheckIcon aria-hidden="true" className="size-3.5" />}
-          {status}
+          {t(status)}
         </span>
       </span>}
-      hint="Only for the selected model in Magnitude Chat."
+      hint={t("Only for the selected model in Magnitude Chat.")}
       control={<div className="flex min-w-0 items-center gap-2 md:max-lg:max-w-56">
-        <ActionTooltip label={customized ? "Reset this model to its defaults" : "These settings are already at their defaults."} trigger={
+        <ActionTooltip label={customized ? t("Reset this model to its defaults") : t("These settings are already at their defaults.")} trigger={
           <span className={customized ? "inline-flex shrink-0" : "inline-flex shrink-0 cursor-not-allowed"}>
-            <button type="button" aria-label="Reset to standard" onClick={reset} disabled={!customized || (action === "reset" && clearing.waiting)}
+            <button type="button" aria-label={t("Reset to standard")} onClick={reset} disabled={!customized || (action === "reset" && clearing.waiting)}
               className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-slate-600 enabled:hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-50 dark:text-slate-300 dark:enabled:hover:bg-slate-800">
-              <ArrowCounterClockwiseIcon aria-hidden="true" className="size-3.5" />Reset
+              <ArrowCounterClockwiseIcon aria-hidden="true" className="size-3.5" />{t("Reset")}
             </button>
           </span>
         } />
@@ -194,12 +196,12 @@ function ModelSettings({ model, saved, picker }: { model: InferenceModel; saved:
       </div>}
     />
     {levels.length > 1 && <SettingsRow
-      label={<span className="inline-flex items-center gap-1.5">Thinking{overrides.has("reasoningEffort") && <CustomLabel />}</span>}
-      hint="You can override this in each chat."
-      control={<div role="radiogroup" aria-label="Default thinking level" className="model-picker-levels">
+      label={<span className="inline-flex items-center gap-1.5">{t("Thinking")}{overrides.has("reasoningEffort") && <CustomLabel />}</span>}
+      hint={t("You can override this in each chat.")}
+      control={<div role="radiogroup" aria-label={t("Default thinking level")} className="model-picker-levels">
         {levels.map(level => <button key={level.value} type="button" role="radio" aria-checked={level.value === effort} onClick={() => patch({ reasoningEffort: Option.some(level.value) })}>{level.label}</button>)}
       </div>} />}
-    {error && <ErrorNotice title={action === "reset" ? "Couldn’t reset this model" : "These settings weren’t saved"} description={error} />}
+    {error && <ErrorNotice title={action === "reset" ? t("Couldn’t reset this model") : t("These settings weren’t saved")} description={error} />}
     <ChatSettingsFields settings={shown} patch={patch}
       maxOutput={model.top_provider.max_completion_tokens || undefined} changed={overrides} invalid={invalid} />
   </>

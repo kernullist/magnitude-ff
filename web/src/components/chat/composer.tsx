@@ -3,7 +3,7 @@ import { flushSync } from "react-dom"
 import { Option } from "effect"
 import { Atom, Result, useAtomValue } from "@effect-atom/atom-react"
 import type { ContextUsage, MentionCandidate, PendingMessage, RawMentionOccurrence, RawMessageUpload, Skill } from "@magnitudedev/sdk"
-import { type PendingUpload, type SessionDraft, uploadProblem, useAgentClient } from "@magnitudedev/client-common"
+import { type PendingUpload, type SessionDraft, t, uploadProblem, useAgentClient } from "@magnitudedev/client-common"
 import { ArrowLeftIcon, ArrowsInSimpleIcon, ArrowsOutSimpleIcon, ArrowUpIcon, CircleNotchIcon, FileIcon, FolderIcon, LightningIcon, MagnifyingGlassIcon, PaperPlaneRightIcon, PencilSimpleIcon, PlusIcon, SquareIcon } from "@phosphor-icons/react"
 import { Popover } from "@base-ui/react/popover"
 import { FolderPicker, choosePath, useNativeOpenPath } from "../folder-picker"
@@ -50,7 +50,7 @@ export const fileToUpload = async (file: File, pasted = false): Promise<PendingU
     const upload: RawMessageUpload = pasted
       ? { type: "raw_image_clipboard", data, mediaType: imageType, width, height }
       : { type: "raw_image_file", data, filename: file.name, mediaType: imageType, width, height }
-    return { key, name: pasted ? "Pasted image" : file.name, upload, previewUrl: Option.some(previewUrl) }
+    return { key, name: pasted ? t("Pasted image") : file.name, upload, previewUrl: Option.some(previewUrl) }
   }
   if ((TEXT_TYPES.test(file.type) || TEXT_EXTENSIONS.test(file.name)) && file.size <= 500 * 1024) {
     return { key, name: file.name, upload: { type: "raw_text_file", data, filename: file.name }, previewUrl: Option.none() }
@@ -80,13 +80,13 @@ export function ContextRing({ context, compacting }: { context: ContextUsage; co
   const radius = 7
   const circumference = 2 * Math.PI * radius
   const label = limit
-    ? `${contextLabel(context.used)} of ${contextLabel(limit)}${compacting ? " · compacting" : ""}`
+    ? `${t("{context} of {limit}", { context: contextLabel(context.used), limit: contextLabel(limit) })}${compacting ? ` · ${t("compacting")}` : ""}`
     : contextLabel(context.used)
   return (
     <ActionTooltip
       label={label}
       trigger={
-        <span role="img" aria-label={`Context used: ${label}`} className="chat-context-ring" data-compacting={compacting}>
+        <span role="img" aria-label={t("Context used: {usage}", { usage: label })} className="chat-context-ring" data-compacting={compacting}>
           <svg viewBox="0 0 18 18" width="18" height="18">
             <circle cx="9" cy="9" r={radius} className="chat-context-track" />
             <circle
@@ -119,15 +119,15 @@ function PendingRow({
   const acting = state === "withdrawing" || (state === "sending" && running)
   const rawText = userPartsText(message.parts)
   const fileCount = message.parts.filter((part) => part._tag === "file").length
-  const text = rawText.length > 0 ? rawText : fileCount > 0 ? `${fileCount} attachment${fileCount === 1 ? "" : "s"}` : ""
+  const text = rawText.length > 0 ? rawText : fileCount > 0 ? fileCount === 1 ? t("1 attachment") : t("{count} attachments", { count: fileCount }) : ""
   return (
     <div className="chat-pending-row">
       <span className="chat-pending-text" title={rawText}>{text.replace(/\s+/g, " ")}</span>
       {running && (
-        <ActionTooltip label="Send now" trigger={
+        <ActionTooltip label={t("Send now")} trigger={
           <button
             type="button"
-            aria-label="Send now"
+            aria-label={t("Send now")}
             className="chat-pending-action"
             disabled={acting}
             onClick={() => {
@@ -138,10 +138,10 @@ function PendingRow({
           ><PaperPlaneRightIcon /></button>
         } />
       )}
-      <ActionTooltip label="Edit" trigger={
+      <ActionTooltip label={t("Edit")} trigger={
         <button
           type="button"
-          aria-label="Edit queued message"
+          aria-label={t("Edit queued message")}
           className="chat-pending-action"
           disabled={acting}
           onClick={() => {
@@ -222,14 +222,14 @@ export function Composer({
   const addFiles = async (list: FileList | ReadonlyArray<File>, pasted = false) => {
     const added: Array<PendingUpload> = []
     for (const file of [...list]) {
-      const problem = uploadProblem([...latest.current.uploads, ...added], { name: pasted ? "The pasted image" : file.name, size: file.size, image: IMAGE_TYPES.some((type) => type === file.type) })
+      const problem = uploadProblem([...latest.current.uploads, ...added], { name: pasted ? t("The pasted image") : file.name, size: file.size, image: IMAGE_TYPES.some((type) => type === file.type) })
       if (Option.isSome(problem)) {
         notify(problem.value)
         continue
       }
       // A dropped folder arrives as a File that cannot be read; the files beside it are still added.
       const upload = await fileToUpload(file, pasted).catch(() => undefined)
-      if (upload === undefined) notify(`${file.name} could not be added. To include a folder, use + and choose it.`)
+      if (upload === undefined) notify(t("{name} could not be added. To include a folder, use + and choose it.", { name: file.name }))
       else added.push(upload)
     }
     if (added.length > 0) setDraft({ ...latest.current, uploads: [...latest.current.uploads, ...added] })
@@ -334,7 +334,7 @@ export function Composer({
   return (
     <div className="chat-composer-stack" data-expanded={expanded || undefined}>
       {pending.length > 0 && (
-        <div className="chat-pending" aria-label="Queued messages">
+        <div className="chat-pending" aria-label={t("Queued messages")}>
           {pending.map((message) => (
             <PendingRow key={message.id} message={message} running={running} onSendNow={() => onSendNow(message)} onEdit={() => onEditPending(message)} />
           ))}
@@ -378,7 +378,7 @@ export function Composer({
                   })}
                   <span className="truncate">{upload.name}</span>
                 </span>
-                <button type="button" aria-label={`Remove ${upload.name}`} className="chat-chip-remove" onClick={() => setDraft({ ...draft, uploads: draft.uploads.filter((item) => item.key !== upload.key) })}>×</button>
+                <button type="button" aria-label={t("Remove {name}", { name: upload.name })} className="chat-chip-remove" onClick={() => setDraft({ ...draft, uploads: draft.uploads.filter((item) => item.key !== upload.key) })}>×</button>
               </span>
             ))}
           </div>
@@ -386,7 +386,7 @@ export function Composer({
         <div className="chat-composer-input-row">
           <div className="chat-composer-input-wrap">
           {skillOptions.length > 0 && (
-            <div role="listbox" aria-label="Skills" className="chat-mention-menu">
+            <div role="listbox" aria-label={t("Skills")} className="chat-mention-menu">
               {skillOptions.map((skill, index) => (
                 <button
                   key={skill.id}
@@ -406,7 +406,7 @@ export function Composer({
             </div>
           )}
           {mention !== undefined && candidates.length > 0 && (
-            <div role="listbox" aria-label="Files" className="chat-mention-menu">
+            <div role="listbox" aria-label={t("Files")} className="chat-mention-menu">
               {candidates.map((candidate, index) => (
                 <button
                   key={candidate.path}
@@ -436,8 +436,8 @@ export function Composer({
             autoFocus
             rows={2}
             maxLength={MESSAGE_CHARS}
-            aria-label="Message"
-            placeholder={running ? "Add to the conversation…" : "Ask Magnitude to do something…"}
+            aria-label={t("Message")}
+            placeholder={running ? t("Add to the conversation…") : t("Ask Magnitude to do something…")}
             value={draft.text}
             onChange={(event) => {
               const text = event.target.value
@@ -456,7 +456,7 @@ export function Composer({
               const replaced = event.currentTarget.selectionEnd - event.currentTarget.selectionStart
               if (draft.text.length - replaced + pasted.length > MESSAGE_CHARS) {
                 event.preventDefault()
-                notify("That text is too long to paste into a message. Save it to a file and attach the file instead.")
+                notify(t("That text is too long to paste into a message. Save it to a file and attach the file instead."))
                 return
               }
               if (pasted.length > 0) return
@@ -513,12 +513,12 @@ export function Composer({
           {onToggleExpanded && (expanded || grown) && (
             <ActionTooltip
               side="top"
-              label={expanded ? "Collapse editor (Esc)" : "Expand editor"}
+              label={expanded ? t("Collapse editor (Esc)") : t("Expand editor")}
               trigger={
                 <button
                   type="button"
                   className="chat-composer-expand"
-                  aria-label={expanded ? "Collapse prompt editor" : "Expand prompt editor"}
+                  aria-label={expanded ? t("Collapse prompt editor") : t("Expand prompt editor")}
                   aria-expanded={expanded}
                   onClick={() => {
                     onToggleExpanded()
@@ -545,13 +545,13 @@ export function Composer({
             <div className="mr-2 flex min-w-0 items-center overflow-hidden">{controls}</div>
           {/* A running turn can always be stopped, also while a message to queue is being written. */}
           {running && (
-            <Button type="button" size="icon" className="shrink-0" variant={canSend ? "outline" : "default"} aria-label="Stop" disabled={stopping}
+            <Button type="button" size="icon" className="shrink-0" variant={canSend ? "outline" : "default"} aria-label={t("Stop")} disabled={stopping}
               onClick={() => { onStop(); inputRef.current?.focus() }}>
               <SquareIcon weight="fill" />
             </Button>
           )}
           {(!running || canSend) && (
-            <Button type="submit" size="icon" className={running ? "ml-1 shrink-0" : "shrink-0"} aria-label={running ? "Queue message" : "Send message"} disabled={!canSend}>
+            <Button type="submit" size="icon" className={running ? "ml-1 shrink-0" : "shrink-0"} aria-label={running ? t("Queue message") : t("Send message")} disabled={!canSend}>
               {sending ? <CircleNotchIcon className="motion-safe:animate-spin" /> : <ArrowUpIcon weight="bold" />}
             </Button>
           )}
@@ -586,46 +586,46 @@ function AddMenu({ cwd, onSkill, onFiles, onFolder, onUpload, input }: { cwd: st
     changeOpen(false)
     onUpload()
   }
-  const browseFolder = choosePath(native, { title: "Add a folder", defaultPath: Option.some(cwd) }, onFolder, () => setBrowsing(true))
+  const browseFolder = choosePath(native, { title: t("Add a folder"), defaultPath: Option.some(cwd) }, onFolder, () => setBrowsing(true))
   const chooseFolder = () => {
     changeOpen(false)
     browseFolder()
   }
   return <>
     <Popover.Root open={open} onOpenChange={changeOpen}>
-      <ActionTooltip label="Add files, a folder or a skill" trigger={<Popover.Trigger aria-label="Add files, a folder or a skill" className="chat-composer-icon"><PlusIcon /></Popover.Trigger>} />
+      <ActionTooltip label={t("Add files, a folder or a skill")} trigger={<Popover.Trigger aria-label={t("Add files, a folder or a skill")} className="chat-composer-icon"><PlusIcon /></Popover.Trigger>} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={6} className="isolate z-50">
           <Popover.Popup finalFocus={input} className={choosingSkill ? "chat-popover w-80" : "chat-popover w-48"}>
             {choosingSkill ? (
               <>
                 <div className="chat-skill-search">
-                  <button type="button" aria-label="Back" className="chat-skill-back" onClick={() => { setChoosingSkill(false); setQuery("") }}><ArrowLeftIcon /></button>
+                  <button type="button" aria-label={t("Back")} className="chat-skill-back" onClick={() => { setChoosingSkill(false); setQuery("") }}><ArrowLeftIcon /></button>
                   <MagnifyingGlassIcon aria-hidden="true" className="size-4 shrink-0 opacity-60" />
-                  <input autoFocus type="search" aria-label="Search skills" placeholder="Search skills" value={query} onChange={(event) => setQuery(event.target.value)}
+                  <input autoFocus type="search" aria-label={t("Search skills")} placeholder={t("Search skills")} value={query} onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => { if (event.key === "Enter" && shown[0]) { event.preventDefault(); onSkill(shown[0]); changeOpen(false) } }} />
                 </div>
-                <div className="chat-popover-list" role="listbox" aria-label="Skills">
+                <div className="chat-popover-list" role="listbox" aria-label={t("Skills")}>
                   {shown.map((skill) => (
                     <button key={skill.id} type="button" role="option" aria-selected={false} onClick={() => { onSkill(skill); changeOpen(false) }}>
                       <span className="chat-popover-row"><LightningIcon className="size-4 shrink-0" /><span className="truncate">{skill.name}</span></span>
                       <span className="chat-skill-description">{skill.description}</span>
                     </button>
                   ))}
-                  {shown.length === 0 && <p className="chat-skill-empty">{skills.length === 0 ? "No skills yet. Add them in Settings, under Skills." : "No skills match."}</p>}
+                  {shown.length === 0 && <p className="chat-skill-empty">{skills.length === 0 ? t("No skills yet. Add them in Settings, under Skills.") : t("No skills match.")}</p>}
                 </div>
               </>
             ) : (
               <div className="chat-popover-list">
-                <button type="button" onClick={chooseFiles}><span className="chat-popover-row"><FileIcon className="size-4 shrink-0" />Add files</span></button>
-                <button type="button" onClick={chooseFolder}><span className="chat-popover-row"><FolderIcon className="size-4 shrink-0" />Add a folder</span></button>
-                <button type="button" onClick={() => setChoosingSkill(true)}><span className="chat-popover-row"><LightningIcon className="size-4 shrink-0" />Use a skill</span></button>
+                <button type="button" onClick={chooseFiles}><span className="chat-popover-row"><FileIcon className="size-4 shrink-0" />{t("Add files")}</span></button>
+                <button type="button" onClick={chooseFolder}><span className="chat-popover-row"><FolderIcon className="size-4 shrink-0" />{t("Add a folder")}</span></button>
+                <button type="button" onClick={() => setChoosingSkill(true)}><span className="chat-popover-row"><LightningIcon className="size-4 shrink-0" />{t("Use a skill")}</span></button>
               </div>
             )}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
-    <FolderPicker open={browsing} onOpenChange={setBrowsing} initialPath={Option.some(cwd)} title="Add a folder" description="Choose a folder on the computer running Magnitude to mention in your message." confirmLabel="Add folder" onChoose={onFolder} />
+    <FolderPicker open={browsing} onOpenChange={setBrowsing} initialPath={Option.some(cwd)} title={t("Add a folder")} description={t("Choose a folder on the computer running Magnitude to mention in your message.")} confirmLabel={t("Add folder")} onChoose={onFolder} />
   </>
 }

@@ -23,7 +23,7 @@ export function HardwarePending({ identifying = false, startingService = false }
   </div>
 }
 export function ConnectionsSkeleton() {
-  return <LoadingRegion label="Loading connections">
+  return <LoadingRegion label={t("Loading connections")}>
     <div className="workspace-sectionhead"><SkeletonLine width="140px" /><Skeleton className="h-9 w-48" /></div>
     <div className="workspace-agents">
       {Array.from({length:8}, (_, index) => <article className="workspace-agent" key={index}>

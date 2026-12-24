@@ -4,11 +4,13 @@ import {
   EMPTY_PERFORMANCE_FILTER,
   isPerformanceFilterActive,
   SPEED_FILTER_THRESHOLDS,
+  t,
   type ExploreModelSort,
   type LocalModelSort,
   type ModelPerformanceFilter,
 } from "@magnitudedev/client-common"
 import { Button } from "../ui/button"
+import { formatSpeed } from "./parts"
 
 export interface SortOption<T extends string> {
   readonly value: T
@@ -16,33 +18,33 @@ export interface SortOption<T extends string> {
   readonly hint?: string
 }
 
-export const LOCAL_SORT_OPTIONS: readonly SortOption<LocalModelSort>[] = [
-  { value: "default", label: "Default" },
-  { value: "speed", label: "Fastest", hint: "Est. tok/s" },
-  { value: "size", label: "Smallest", hint: "Disk size" },
-  { value: "name", label: "Name (A–Z)" },
+export const localSortOptions = (): readonly SortOption<LocalModelSort>[] => [
+  { value: "default", label: t("Default") },
+  { value: "speed", label: t("Fastest"), hint: t("Est. tok/s") },
+  { value: "size", label: t("Smallest"), hint: t("Disk size") },
+  { value: "name", label: t("Name (A–Z)") },
 ]
 
-export const EXPLORE_SORT_OPTIONS: readonly SortOption<ExploreModelSort>[] = [
-  { value: "default", label: "Popular", hint: "Most downloaded" },
-  { value: "speed", label: "Fastest", hint: "Est. tok/s" },
-  { value: "size", label: "Smallest", hint: "File size" },
+export const exploreSortOptions = (): readonly SortOption<ExploreModelSort>[] => [
+  { value: "default", label: t("Popular"), hint: t("Most downloaded") },
+  { value: "speed", label: t("Fastest"), hint: t("Est. tok/s") },
+  { value: "size", label: t("Smallest"), hint: t("File size") },
 ]
 
 /** Short inline label describing an active non-default sort, or null for default order. */
 export const formatSortSummary = (sort: LocalModelSort): string | null => {
   switch (sort) {
     case "default": return null
-    case "speed": return "Fastest first"
-    case "size": return "Smallest first"
-    case "name": return "Name (A–Z)"
+    case "speed": return t("Fastest first")
+    case "size": return t("Smallest first")
+    case "name": return t("Name (A–Z)")
   }
 }
 
 /** Human-readable summary of active performance filters for inline captions and empty states. */
 export const describePerformanceFilter = (filter: ModelPerformanceFilter): string => {
   const parts: string[] = []
-  if (filter.fitsOnly) parts.push("Fits on this machine")
+  if (filter.fitsOnly) parts.push(t("Fits on this machine"))
   if (filter.minSpeed !== null) parts.push(`≥ ${filter.minSpeed} tok/s`)
   return parts.join(" · ")
 }
@@ -77,7 +79,7 @@ export function ModelSortMenu<T extends string>({
   value,
   onChange,
   options,
-  label = "Sort models",
+  label = t("Sort models"),
   disabled = false,
   testId,
 }: {
@@ -120,7 +122,7 @@ export function ModelSortMenu<T extends string>({
           aria-label={label}
           className="absolute right-0 top-8 z-30 w-48 rounded-lg border border-slate-200 bg-white p-1.5 text-[13px] text-slate-800 shadow-lg dark:border-slate-750 dark:bg-slate-850 dark:text-slate-200"
         >
-          <p className="px-2 pb-1 pt-1 text-[11px] font-medium text-slate-500">Sort by</p>
+          <p className="px-2 pb-1 pt-1 text-[11px] font-medium text-slate-500">{t("Sort by")}</p>
           {options.map(option => {
             const active = option.value === value
             return (
@@ -177,10 +179,10 @@ export function ExploreFilterMenu({
         variant={active ? "secondary" : "ghost"}
         disabled={disabled}
         data-testid={testId}
-        aria-label={activeCount > 0 ? `Filter (${activeCount} on)` : "Filter"}
+        aria-label={activeCount > 0 ? t("Filter ({count} on)", { count: activeCount }) : t("Filter")}
         aria-haspopup="menu"
         aria-expanded={!disabled && open}
-        title={active ? `Filter: ${describePerformanceFilter(filter)}` : "Filter"}
+        title={active ? t("Filter: {filters}", { filters: describePerformanceFilter(filter) }) : t("Filter")}
         onClick={() => setOpen(current => !current)}
         className="relative"
       >
@@ -190,10 +192,10 @@ export function ExploreFilterMenu({
       {!disabled && open && (
         <div
           role="menu"
-          aria-label="Filter results"
+          aria-label={t("Filter results")}
           className="absolute right-0 top-8 z-30 w-56 rounded-lg border border-slate-200 bg-white p-1.5 text-[13px] text-slate-800 shadow-lg dark:border-slate-750 dark:bg-slate-850 dark:text-slate-200"
         >
-          <p className="px-2 pb-1 pt-1 text-[11px] font-medium text-slate-500">Minimum speed</p>
+          <p className="px-2 pb-1 pt-1 text-[11px] font-medium text-slate-500">{t("Minimum speed")}</p>
           <button
             type="button"
             role="menuitemradio"
@@ -202,7 +204,7 @@ export function ExploreFilterMenu({
             onClick={() => onChange({ ...filter, minSpeed: null })}
             className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            <span>Any speed</span>
+            <span>{t("Any speed")}</span>
             {filter.minSpeed === null && <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
           </button>
           {SPEED_FILTER_THRESHOLDS.map(threshold => {
@@ -217,7 +219,7 @@ export function ExploreFilterMenu({
                 onClick={() => onChange({ ...filter, minSpeed: selected ? null : threshold })}
                 className="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1.5 text-left tabular-nums hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <span>≥ {threshold} tok/s</span>
+                <span>≥ {formatSpeed(threshold)}</span>
                 {selected && <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
               </button>
             )
@@ -231,7 +233,7 @@ export function ExploreFilterMenu({
               onChange={event => onChange({ ...filter, fitsOnly: event.target.checked })}
               className="accent-blue-600"
             />
-            <span>Fits on this machine</span>
+            <span>{t("Fits on this machine")}</span>
           </label>
           {active && (
             <>
@@ -244,7 +246,7 @@ export function ExploreFilterMenu({
                 }}
                 className="w-full cursor-pointer rounded px-2 py-1.5 text-left text-xs font-medium text-blue-600 hover:bg-slate-100 dark:text-blue-400 dark:hover:bg-slate-800"
               >
-                Reset filters
+                {t("Reset filters")}
               </button>
             </>
           )}

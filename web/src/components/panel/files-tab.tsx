@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Atom, Result, useAtom, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Cause, Effect, Exit, Option } from "effect"
-import { useAgentClient, useFileRead } from "@magnitudedev/client-common"
+import { t, useAgentClient, useFileRead } from "@magnitudedev/client-common"
 import { createId } from "@magnitudedev/generate-id"
 import { Menu } from "@base-ui/react/menu"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "../ui/dialog"
@@ -27,9 +27,12 @@ export const fileEdits = Atom.keepAlive(Atom.make<Readonly<Record<string, Editin
 export const unsavedOf = (edits: Readonly<Record<string, Editing>>): ReadonlyArray<string> =>
   Object.entries(edits).filter(([, edit]) => edit.draft !== edit.base).map(([id]) => id)
 
-const revealLabel = (platform: string | undefined) => platform === "darwin" ? "Show in Finder" : platform === "win32" ? "Show in Explorer" : "Show in folder"
+const revealLabel = (platform: string | undefined) => platform === "darwin" ? t("Show in Finder") : platform === "win32" ? t("Show in Explorer") : t("Show in folder")
 
-type SaveProblem = { readonly _tag: "changed" } | { readonly _tag: "failed"; readonly message: string }
+type SaveProblem = { readonly _tag: "changed" } | {
+  readonly _tag: "failed"
+  readonly reason: "This file isn’t UTF-8 text, so it can’t be saved from here." | "Magnitude doesn’t have permission to save this file." | "This file couldn’t be saved."
+}
 
 /** A file shares the tab strip with the other tabs. Only its edit action floats over the document. */
 export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelClose, close }: {
@@ -110,7 +113,7 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
     cancelClose()
     const failure = Option.getOrUndefined(Cause.failureOption(exit.cause))
     setProblem(failure?._tag === "FileChangedOnDisk" ? { _tag: "changed" }
-      : { _tag: "failed", message: failure?._tag === "FileNotEditable" ? "This file isn’t UTF-8 text, so it can’t be saved from here." : failure?._tag === "FileAccessDenied" ? "Magnitude doesn’t have permission to save this file." : "This file couldn’t be saved." })
+      : { _tag: "failed", reason: failure?._tag === "FileNotEditable" ? "This file isn’t UTF-8 text, so it can’t be saved from here." : failure?._tag === "FileAccessDenied" ? "Magnitude doesn’t have permission to save this file." : "This file couldn’t be saved." })
   }
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -125,7 +128,7 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
   const ext = file ? extension(file) : ""
   const formatted = MARKDOWN.has(ext) || ext === "csv"
   const view: TextView = { source: editing ? !preview : source, edit: editing !== null && !preview }
-  const action = editing ? "Save" : "Edit"
+  const action = editing ? t("Save") : t("Edit")
   const initialText = restored && restored.session === editing?.session ? restored.draft : editing?.base
   const start = () => {
     if (editing) return void save(editing.base)
@@ -134,7 +137,7 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
 
   const chooseFallbackRoot = choosePath(
     native,
-    { title: "Show a folder", defaultPath: Option.none() },
+    { title: t("Show a folder"), defaultPath: Option.none() },
     (folder) => update((state) => setRoot(state, tab.id, folder)),
     () => setBrowsingRoot(true),
   )
@@ -144,28 +147,28 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
       {editable && Option.isSome(path) && <LoadedText key={path.value} cwd={sessionCwd} path={path.value} onText={setLoaded} />}
       <div className="workspace-panelhead">
         {tabs}
-        {preview && editing && <button className="workspace-icon" aria-label="Resume editing" onClick={() => setPreview(false)}><PencilSimpleIcon size={18} /></button>}
+        {preview && editing && <button className="workspace-icon" aria-label={t("Resume editing")} onClick={() => setPreview(false)}><PencilSimpleIcon size={18} /></button>}
         <Menu.Root>
-          <Menu.Trigger aria-label="Panel options" className="workspace-icon"><DotsThreeIcon size={20} weight="bold" /></Menu.Trigger>
+          <Menu.Trigger aria-label={t("Panel options")} className="workspace-icon"><DotsThreeIcon size={20} weight="bold" /></Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner sideOffset={5} align="end" className="workspace-menu-layer">
               <Menu.Popup className="workspace-panel-menu">
                 {editing ? <>
-                  <Menu.Item onClick={() => setPreview(!preview)}><EyeIcon />{preview ? "Resume editing" : "Preview draft"}</Menu.Item>
-                  {dirty && <Menu.Item onClick={() => setDiscard(true)}><ArrowCounterClockwiseIcon />Discard changes</Menu.Item>}
-                </> : formatted && <Menu.Item onClick={() => setSource(!source)}>{source ? <EyeIcon /> : <CodeIcon />}{source ? "Show preview" : "Show source"}</Menu.Item>}
+                  <Menu.Item onClick={() => setPreview(!preview)}><EyeIcon />{preview ? t("Resume editing") : t("Preview draft")}</Menu.Item>
+                  {dirty && <Menu.Item onClick={() => setDiscard(true)}><ArrowCounterClockwiseIcon />{t("Discard changes")}</Menu.Item>}
+                </> : formatted && <Menu.Item onClick={() => setSource(!source)}>{source ? <EyeIcon /> : <CodeIcon />}{source ? t("Show preview") : t("Show source")}</Menu.Item>}
                 {canDock && <Menu.Item onClick={() => update(s => setExpanded(s, !s.expanded))}>
-                  {panel.expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}{panel.expanded ? "Restore panel" : "Expand panel"}
+                  {panel.expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}{panel.expanded ? t("Restore panel") : t("Expand panel")}
                 </Menu.Item>}
-                <Menu.Item onClick={() => update((s, id) => addTab(s, id, sessionCwd))}><PlusIcon />Open another file</Menu.Item>
-                {!treeFills && <Menu.Item onClick={() => update(s => setTree(s, tab.id, !tab.tree))}><TreeViewIcon />{tab.tree ? "Hide file tree" : "Show file tree"}</Menu.Item>}
-                {!editing && tab.back.length > 0 && <Menu.Item onClick={() => update(s => goBack(s, tab.id))}><CaretLeftIcon />Back</Menu.Item>}
-                {!editing && tab.forward.length > 0 && <Menu.Item onClick={() => update(s => goForward(s, tab.id))}><CaretRightIcon />Forward</Menu.Item>}
+                <Menu.Item onClick={() => update((s, id) => addTab(s, id, sessionCwd))}><PlusIcon />{t("Open another file")}</Menu.Item>
+                {!treeFills && <Menu.Item onClick={() => update(s => setTree(s, tab.id, !tab.tree))}><TreeViewIcon />{tab.tree ? t("Hide file tree") : t("Show file tree")}</Menu.Item>}
+                {!editing && tab.back.length > 0 && <Menu.Item onClick={() => update(s => goBack(s, tab.id))}><CaretLeftIcon />{t("Back")}</Menu.Item>}
+                {!editing && tab.forward.length > 0 && <Menu.Item onClick={() => update(s => goForward(s, tab.id))}><CaretRightIcon />{t("Forward")}</Menu.Item>}
                 {file && <>
                   <Menu.Separator />
-                  <Menu.Item onClick={() => openPath({path: file})}><ArrowSquareOutIcon />Open in default app</Menu.Item>
+                  <Menu.Item onClick={() => openPath({path: file})}><ArrowSquareOutIcon />{t("Open in default app")}</Menu.Item>
                   <Menu.Item onClick={() => revealPath({path: file})}><FolderOpenIcon />{revealLabel(platform)}</Menu.Item>
-                  <Menu.Item onClick={() => Effect.runFork(Effect.ignore(writeClipboardText(file)))}><CopyIcon />Copy path</Menu.Item>
+                  <Menu.Item onClick={() => Effect.runFork(Effect.ignore(writeClipboardText(file)))}><CopyIcon />{t("Copy path")}</Menu.Item>
                 </>}
               </Menu.Popup>
             </Menu.Positioner>
@@ -175,12 +178,12 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
       {editing && (closing || discard) && (
         <Dialog open onOpenChange={next => { if (!next && !saving) { cancelClose(); setDiscard(false) } }}>
           <DialogContent className="workspace-confirm" showCloseButton={false}>
-            <DialogTitle>{closing ? "Save changes before closing?" : "Discard changes?"}</DialogTitle>
-            <DialogDescription>{editing.path.split(/[\\/]/).at(-1)} has unsaved edits.</DialogDescription>
+            <DialogTitle>{closing ? t("Save changes before closing?") : t("Discard changes?")}</DialogTitle>
+            <DialogDescription>{t("{name} has unsaved edits.", { name: editing.path.split(/[\\/]/).at(-1)! })}</DialogDescription>
             <div className="workspace-confirm-actions">
-              <button disabled={saving} onClick={() => { cancelClose(); setDiscard(false) }}>Cancel</button>
-              <button disabled={saving} className="workspace-discard" onClick={finish}>Discard</button>
-              {closing && <button disabled={saving} className="workspace-save" onClick={() => void save(editing.base)}>Save</button>}
+              <button disabled={saving} onClick={() => { cancelClose(); setDiscard(false) }}>{t("Cancel")}</button>
+              <button disabled={saving} className="workspace-discard" onClick={finish}>{t("Discard")}</button>
+              {closing && <button disabled={saving} className="workspace-save" onClick={() => void save(editing.base)}>{t("Save")}</button>}
             </div>
           </DialogContent>
         </Dialog>
@@ -189,11 +192,11 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
         <div role="alert" className="panel-banner">
           {problem._tag === "changed"
             ? <>
-              <span>This file changed on disk since you started editing.</span>
-              <button type="button" onClick={finish}>Reload</button>
-              <button type="button" onClick={() => Option.match(loaded, { onNone: () => {}, onSome: (latest) => void save(latest) })}>Overwrite</button>
+              <span>{t("This file changed on disk since you started editing.")}</span>
+              <button type="button" onClick={finish}>{t("Reload")}</button>
+              <button type="button" onClick={() => Option.match(loaded, { onNone: () => {}, onSome: (latest) => void save(latest) })}>{t("Overwrite")}</button>
             </>
-            : <span>{problem.message}</span>}
+            : <span>{t(problem.reason)}</span>}
         </div>
       )}
       <div className="panel-files">
@@ -228,12 +231,12 @@ export function FilesTab({ tab, width, platform, tabs, canDock, closing, cancelC
               />
             ) : (
               <div className="panel-tree p-4 space-y-3">
-                <p className="panel-note p-0">This folder couldn’t be opened.</p>
+                <p className="panel-note p-0">{t("This folder couldn’t be opened.")}</p>
                 <button type="button" className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800" onClick={chooseFallbackRoot}>
                   <FolderOpenIcon className="size-3.5" aria-hidden="true" />
-                  Show another folder
+                  {t("Show another folder")}
                 </button>
-                <FolderPicker open={browsingRoot} onOpenChange={setBrowsingRoot} initialPath={Option.none()} title="Show a folder" description="Choose the folder the file tree starts from." confirmLabel="Show folder" onChoose={(folder) => update((state) => setRoot(state, tab.id, folder))} />
+                <FolderPicker open={browsingRoot} onOpenChange={setBrowsingRoot} initialPath={Option.none()} title={t("Show a folder")} description={t("Choose the folder the file tree starts from.")} confirmLabel={t("Show folder")} onChoose={(folder) => update((state) => setRoot(state, tab.id, folder))} />
               </div>
             )}
             {!treeFills && <ColumnResizeHandle width={treeWidth} onResize={setTreeWidth} max={width - MIN_FILE_WIDTH} />}
@@ -260,7 +263,7 @@ function ColumnResizeHandle({ width, onResize, max }: { width: number; onResize:
       className="panel-column-resize"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize file tree"
+      aria-label={t("Resize file tree")}
       aria-valuenow={width}
       tabIndex={0}
       onPointerDown={(event) => {

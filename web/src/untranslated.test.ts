@@ -25,7 +25,7 @@ const literals = (node: ts.Expression): ReadonlyArray<ts.StringLiteralLike | ts.
 
 /** Names of things, which read the same in every language, and examples to type as they are. */
 const NAMES = new Set([
-  "Magnitude", "Hugging Face", "GitHub", "Tailscale", "Claude Code", "Oh My Pi", "LM Studio", "Liquid AI", "Thinking Machines Lab", "Apple Silicon", "DFlash 2", "PCIe P2P", "GB", "English", "한국어", "GPU", "CPU", "RAM", "VRAM", "SSD", "MoE", "MTP", "API",
+  "Magnitude", "Hugging Face", "GitHub", "Tailscale", "Claude Code", "Oh My Pi", "LM Studio", "Liquid AI", "Mistral AI", "Thinking Machines Lab", "Apple Silicon", "DFlash 2", "PCIe P2P", "GB", "English", "한국어", "GPU", "CPU", "RAM", "VRAM", "SSD", "MoE", "MTP", "API",
 ])
 /** What the desktop app only logs or hands to programs. */
 const DIAGNOSTIC = new Set([

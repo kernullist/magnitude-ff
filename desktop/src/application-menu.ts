@@ -61,7 +61,7 @@ export const buildContextMenu = (params: ContextMenuInput, actions: {
         items.push({ label: suggestion, click: () => actions.replaceMisspelling(suggestion) })
       }
       if (params.dictionarySuggestions.length > 0) items.push({ type: "separator" })
-      items.push({ label: "Add to Dictionary", click: () => actions.addToDictionary(params.misspelledWord) })
+      items.push({ label: t("Add to Dictionary"), click: () => actions.addToDictionary(params.misspelledWord) })
       items.push({ type: "separator" })
     }
     items.push(
@@ -80,7 +80,7 @@ export const buildContextMenu = (params: ContextMenuInput, actions: {
     items.push({ role: "copy" })
   }
   if (/^(https?:\/\/|mailto:)/i.test(params.linkURL)) {
-    items.push({ label: "Copy Link", click: () => actions.copyText(params.linkURL) })
+    items.push({ label: t("Copy Link"), click: () => actions.copyText(params.linkURL) })
   }
   return items
 }

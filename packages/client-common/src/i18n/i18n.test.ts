@@ -66,7 +66,7 @@ describe("what the service says", () => {
         formatServicePortFailure(80, { _tag: "Unavailable", code: Option.none() }, platform),
       ]),
       "Magnitude couldn't download its inference engine (HTTP 404 from releases.magnitude.dev). This release isn't available for download. Update Magnitude, or try again later.",
-      "The model ended with tool_calls. No tool was available to it.",
+      "a.png is larger than 500 KB.", "Read-only mode was enabled: shell was not allowed.", "There is no window 3.", "C:\\a.bin is a binary file, not text.",
       'Configured network.bind "10.0.0.9" is not available on this computer. Listening on 127.0.0.1 only until you choose an available address and restart.',
       'Ignoring network.bind "lan": it must be an IP address. Listening on all interfaces.',
       "Running on GPU 1. Multi-GPU sharding is not supported for MoE models.", "Fits on GPU 2. Splitting over PCIe would be slower.", "Running on GPU 1.",
@@ -83,7 +83,7 @@ describe("what the service says", () => {
   it("is matched by the English the service still writes", () => {
     const root = resolve(import.meta.dirname, "../../../..")
     const written = [
-      ...["packages/acn/src", "packages/acn-protocol/src", "packages/daemon-management/src", "packages/icn/src", "desktop/src", "inference/service/server/src/assessment"].flatMap((directory) =>
+      ...["packages/acn/src", "packages/agent/src", "packages/acn-protocol/src", "packages/daemon-management/src", "packages/icn/src", "desktop/src", "inference/service/server/src/assessment"].flatMap((directory) =>
         readdirSync(join(root, directory), { recursive: true, encoding: "utf8" })
           .filter((path) => /\.(ts|rs)$/.test(path) && !/\.test\.ts$/.test(path))
           .map((path) => readFileSync(join(root, directory, path), "utf8"))),

@@ -1,3 +1,5 @@
+import { t } from "@magnitudedev/client-common"
+
 /** Single owner for folder display, equality, persistence, and sidebar grouping. */
 
 const LAST_FOLDER_KEY = "magnitude.chat.lastFolder"
@@ -26,7 +28,7 @@ export const sameFolder = (left: string, right: string, homeDirectory?: string, 
 
 /** Friendly short name for a folder: `Home` for `~`, otherwise its leaf folder name. */
 export const folderLabel = (path: string, homeDirectory?: string, platform?: string): string => {
-  if (isHomeFolder(path, homeDirectory, platform)) return "Home"
+  if (isHomeFolder(path, homeDirectory, platform)) return t("Home@@folder")
   const trimmed = trimSlashes(path)
   if (trimmed === "/" || /^[A-Za-z]:\\$/.test(trimmed)) return trimmed
   const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"))

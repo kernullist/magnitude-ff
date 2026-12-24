@@ -5,6 +5,7 @@ import { EditorToolbar, XlsxEditor } from "@betteroffice/xlsx-react"
 import { PptxEditor, type PptxAsyncEditorApi } from "@betteroffice/pptx-react"
 import type { PptxFontFace } from "@betteroffice/pptx"
 import { configureDefaultFonts } from "@betteroffice/docx/layout"
+import { t } from "@magnitudedev/client-common"
 import { useResolvedAppearance } from "../../stores/appearance-store"
 
 configureDefaultFonts({ load: () => import("@betteroffice/fonts") })
@@ -51,11 +52,11 @@ function Presentation({ data, name, onFailed }: { data: Uint8Array; name: string
     loadPresentationFonts(set).then((loaded) => live && setFonts(loaded), (error: unknown) => live && onFailed(error))
     return () => { live = false }
   }, [set])
-  if (!fonts) return <Note>Loading…</Note>
+  if (!fonts) return <Note>{t("Loading…")}</Note>
   const checkScripts = (api: PptxAsyncEditorApi) => {
     if (set === "standard") api.exportMarkdown().then((exported) => { if (exported.ok && CJK_TEXT.test(exported.content.markdown)) setSet("with-cjk") }, () => {})
   }
-  return <PptxEditor key={set} file={data} fileName={name} fonts={fonts} readOnly showToolbar={false} downloadOnSave={false} loadingIndicator={<Note>Loading…</Note>} onReady={checkScripts} onError={onFailed} className="panel-office" />
+  return <PptxEditor key={set} file={data} fileName={name} fonts={fonts} readOnly showToolbar={false} downloadOnSave={false} loadingIndicator={<Note>{t("Loading…")}</Note>} onReady={checkScripts} onError={onFailed} className="panel-office" />
 }
 
 /** A page's width at 100%, letter size at 96 pixels an inch, and the room kept around it. */
@@ -104,12 +105,12 @@ export default function OfficeViewer({ kind, data, name }: { kind: OfficeKind; d
     console.error(`The ${kind} viewer could not open ${name}`, error)
     setFailed(true)
   }
-  if (failed) return <Note>{`This ${kind === "word" ? "document" : kind === "excel" ? "workbook" : "presentation"} could not be opened.`}</Note>
+  if (failed) return <Note>{kind === "word" ? t("This document could not be opened.") : kind === "excel" ? t("This workbook could not be opened.") : t("This presentation could not be opened.")}</Note>
   switch (kind) {
     case "word":
       return <WordDocument data={data} name={name} onFailed={onFailed} />
     case "excel":
-      return <XlsxEditor file={data} fileName={name} readOnly toolbar={<EditorToolbar.FormulaBar />} downloadOnSave={false} loadingIndicator={<Note>Loading…</Note>} onError={onFailed} className="panel-office" />
+      return <XlsxEditor file={data} fileName={name} readOnly toolbar={<EditorToolbar.FormulaBar />} downloadOnSave={false} loadingIndicator={<Note>{t("Loading…")}</Note>} onError={onFailed} className="panel-office" />
     case "powerpoint":
       return <Presentation data={data} name={name} onFailed={onFailed} />
   }

@@ -79,8 +79,8 @@ export const hardwareBenchmarkView = (
       return {
         title: hardwareBenchmarkTitle(),
         subtitle: hasCounts
-          ? `Ranking models for your machine · ${measured} / ${ranking.rungs}`
-          : "Ranking models for your machine",
+          ? t("Ranking models for your machine · {measured} / {total}", { measured, total: ranking.rungs })
+          : t("Ranking models for your machine"),
         percent: Math.round(fraction * 100),
         fraction,
         failed: false,

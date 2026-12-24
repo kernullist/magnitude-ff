@@ -82,9 +82,9 @@ export function OfferedModelsSkeleton({ count = 3, firstOpened = false, footer =
 export function ModelsSkeleton({ startingService = false, stoppingService = false }: { startingService?: boolean; stoppingService?: boolean }) {
   return <div>
     {stoppingService
-      ? <span role="status" className="sr-only">Stopping Magnitude…</span>
-      : startingService && <span role="status" className="sr-only">Starting Magnitude…</span>}
-    <LoadingRegion label="Loading your models">
+      ? <span role="status" className="sr-only">{t("Stopping Magnitude…")}</span>
+      : startingService && <span role="status" className="sr-only">{t("Starting Magnitude…")}</span>}
+    <LoadingRegion label={t("Loading your models")}>
       <SkeletonLine className="h-5 text-sm" width="22rem" />
     </LoadingRegion>
     <Section title={t("Recommended for your machine")} className="mt-6" aside={<Skeleton className="h-4 w-48" />}>
@@ -95,14 +95,14 @@ export function ModelsSkeleton({ startingService = false, stoppingService = fals
 
 export function PicksLoading() {
   return (
-      <section aria-label="Magnitude Picks" className="picks-skeleton">
+      <section aria-label={t("Magnitude Picks")} className="picks-skeleton">
         <div>
           <span className="font-heading">
             <StarIcon weight="fill" aria-hidden="true" />
-            Magnitude Picks
+            {t("Magnitude Picks")}
           </span>
         </div>
-        <LoadingRegion label="Choosing models for your machine">
+        <LoadingRegion label={t("Choosing models for your machine")}>
           {[0, 1, 2].map((i) => (
             <div key={i}>
               <div>

@@ -487,9 +487,9 @@ export function useDownload(
     const existing = byId.get(quant.key)
     const transfer = existing ? transferOf(existing) : undefined
     if (transfer) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />{transferLabel(transfer).text}</Button>
-    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />Downloaded</Button>
+    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />{t("Downloaded")}</Button>
     const hidden = hiddenById.get(quant.key)
-    if (hidden && onThisComputer(hidden)) return <Button variant="outline" onClick={() => unhide(hidden.modelId)}><EyeIcon />Show in Your models</Button>
+    if (hidden && onThisComputer(hidden)) return <Button variant="outline" onClick={() => unhide(hidden.modelId)}><EyeIcon />{t("Show in Your models")}</Button>
     const choice = effectiveContextChoice(quant, contextSelections)
     const downloadable = quant.fits || (choice._tag === "Fixed" && quant.tightFitContext != null)
     const context = choice._tag === "Fixed" ? Option.some(choice) : Option.none<ContextChoice>()
@@ -503,9 +503,9 @@ export function useDownload(
 
 /** A catalog model's drafter, which comes with it: named beside its download, with the bytes it adds. */
 function CatalogDrafter({ drafter }: { drafter: NonNullable<OfferedModel["drafter"]> }) {
-  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title="A drafter is a small model that drafts tokens ahead to speed up replies.">
+  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title={t("A drafter is a small model that drafts tokens ahead to speed up replies.")}>
     <LightningIcon weight="fill" className="size-3.5 text-orange-500" />
-    <span>Using <span className="font-medium text-slate-800 dark:text-slate-200">{drafter.method} drafter</span></span>
+    <span>{rich("Using {drafter}", { drafter: <span className="font-medium text-slate-800 dark:text-slate-200">{t("{method} drafter", { method: drafter.method })}</span> })}</span>
     {drafter.sizeBytes > 0 && <span className="text-slate-500">· {formatStorageSize(drafter.sizeBytes)}</span>}
   </span>
 }

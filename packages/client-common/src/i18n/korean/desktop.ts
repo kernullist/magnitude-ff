@@ -48,4 +48,6 @@ export const desktop = {
   "Magnitude could not install the update": "업데이트를 설치하지 못했습니다",
   "The update remains pending. Open Magnitude and try again.": "업데이트가 아직 남아 있습니다. Magnitude를 열고 다시 시도하세요.",
   "Magnitude couldn’t continue": "Magnitude를 계속 실행할 수 없습니다",
+  "Add to Dictionary": "사전에 추가",
+  "Copy Link": "링크 복사",
 }

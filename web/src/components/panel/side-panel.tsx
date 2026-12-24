@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { useAtom, useAtomValue } from "@effect-atom/atom-react"
 import { Option } from "effect"
+import { t } from "@magnitudedev/client-common"
 import { FileTextIcon, FolderSimpleIcon, PlusIcon, SidebarSimpleIcon, TableIcon, XIcon } from "@phosphor-icons/react"
 import { ActionTooltip, TooltipProvider } from "../ui/tooltip"
 import { CodeHighlighting } from "./code-view"
@@ -26,7 +27,7 @@ export function SidePanel({ platform, sidebarHidden }: { platform: string | unde
   const canDock = layout.space >= MIN_CHAT_WIDTH + min
   const expanded = layout.full || !canDock
   const width = expanded ? layout.space : panelWidth(kind, layout.space, preferred, treeWidth, min)
-  const label = state.open ? "Close right panel" : "Open right panel"
+  const label = state.open ? t("Close right panel") : t("Open right panel")
 
   // Use the sidebar's inner width, not the animated viewport. Freeze the geometry during exit.
   useLayoutEffect(() => {
@@ -70,13 +71,13 @@ export function SidePanel({ platform, sidebarHidden }: { platform: string | unde
   }
   const tabs = <>
     {state.tabs.length === 1 && current && Option.isNone(current.target)
-      ? <span className="workspace-filename">Open a file</span>
+      ? <span className="workspace-filename">{t("Open a file")}</span>
       : <>
-        <div className="workspace-tabs" role="tablist" aria-label="Right panel tabs">
+        <div className="workspace-tabs" role="tablist" aria-label={t("Right panel tabs")}>
           {state.tabs.map(tab => {
             const active = tab.id === current?.id
             const dirty = unsaved.includes(tab.id)
-            const fileName = Option.match(tab.target, { onNone: () => "Open a file", onSome: targetName })
+            const fileName = Option.match(tab.target, { onNone: () => t("Open a file"), onSome: targetName })
             const pathTarget = Option.isSome(tab.target) && tab.target.value._tag === "path" ? tab.target.value : undefined
             const name = pathTarget?.tabLabel ?? fileName
             const Icon = Option.isNone(tab.target) ? FolderSimpleIcon : fileName.endsWith(".csv") ? TableIcon : FileTextIcon
@@ -86,15 +87,15 @@ export function SidePanel({ platform, sidebarHidden }: { platform: string | unde
                 <Icon size={15} /><span>{name}</span>
               </button>
               <span className="workspace-tab-end">
-                {dirty && <i aria-label="Unsaved changes" />}
-                <button className="workspace-icon" aria-label={"Close " + name} onClick={() => requestClose(tab.id)}><XIcon /></button>
+                {dirty && <i aria-label={t("Unsaved changes")} />}
+                <button className="workspace-icon" aria-label={t("Close {name}", { name })} onClick={() => requestClose(tab.id)}><XIcon /></button>
               </span>
             </div>
           })}
         </div>
         <span className="workspace-add">
-          <ActionTooltip side="bottom" label="Open another file" trigger={
-            <button className="workspace-icon" aria-label="Open another file" onClick={() => update((s, id) => addTab(s, id, sessionCwd))}><PlusIcon size={18} /></button>
+          <ActionTooltip side="bottom" label={t("Open another file")} trigger={
+            <button className="workspace-icon" aria-label={t("Open another file")} onClick={() => update((s, id) => addTab(s, id, sessionCwd))}><PlusIcon size={18} /></button>
           } />
         </span>
       </>}
@@ -114,7 +115,7 @@ export function SidePanel({ platform, sidebarHidden }: { platform: string | unde
     <div ref={dock} id="right-panel" className="workspace-dock" inert={!state.open}
       data-open={state.open} data-expanded={expanded} style={{"--panel-size": width + "px"} as CSSProperties}>
       {width > 0 && current && <CodeHighlighting>
-        <aside aria-label="Right panel" className="workspace-inspector" data-expanded={expanded}>
+        <aside aria-label={t("Right panel")} className="workspace-inspector" data-expanded={expanded}>
           {!expanded && <PanelResizeHandle width={width} space={layout.space} min={min} onResize={next => savePreferred(kind, next)} />}
           <FilesTab key={current.id} tab={current} width={width} platform={platform} tabs={tabs} canDock={canDock}
             closing={closing === current.id} cancelClose={() => setClosing(null)} close={() => close(current.id)} />
@@ -138,7 +139,7 @@ function PanelResizeHandle({ width, space, onResize, min }: { width: number; spa
       className="workspace-resize"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize right panel"
+      aria-label={t("Resize right panel")}
       aria-valuemin={min} aria-valuemax={space - MIN_CHAT_WIDTH} aria-valuenow={Math.round(width)}
       tabIndex={0}
       onPointerDown={(event) => {

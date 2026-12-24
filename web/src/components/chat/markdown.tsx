@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react"
 import Markdown, { type Components, defaultUrlTransform } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { t } from "@magnitudedev/client-common"
 import { FileIcon } from "@phosphor-icons/react"
 import { ChatCodeBlock } from "./code-block"
 
@@ -84,7 +85,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
           </a>
         )
       },
-      img: ({ alt }) => <span className="text-slate-500">{alt ? `[Image: ${alt}]` : "[Image]"}</span>,
+      img: ({ alt }) => <span className="text-slate-500">{alt ? t("[Image: {alt}]", { alt }) : t("[Image]")}</span>,
     }),
     [notify, openFile]
   )

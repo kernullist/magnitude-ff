@@ -21,6 +21,7 @@ import {
   chatStartingSettings,
   draftSendable,
   emptyDraft,
+  t,
   hasPendingImageUpload,
   idleLive,
   localModelResidency,
@@ -35,6 +36,7 @@ import {
   useAgentClient,
 } from "@magnitudedev/client-common"
 import { PlusIcon, XIcon } from "@phosphor-icons/react"
+import { rich } from "../lib/rich"
 import { Button } from "./ui/button"
 import { MagnitudeMark } from "./magnitude-mark"
 import { ErrorNotice } from "./error-notice"
@@ -68,7 +70,7 @@ export function ChatPage({ observation }: { observation?: ServiceObservation }) 
     if (service?._tag !== "Ready") {
       modelsSettled.current = false
       if (Result.isFailure(observation.service)) {
-        return <ErrorNotice title="Magnitude needs your attention" description="The inference service is unavailable." />
+        return <ErrorNotice title={t("Magnitude needs your attention")} description={t("The inference service is unavailable.")} />
       }
       const stopping = service?._tag === "Stopping"
       return <ChatSkeleton startingService={!stopping} stoppingService={stopping} existing={id !== null} />
@@ -184,7 +186,7 @@ function ChatView({
   const scroller = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const failed = (result: Result.Result<unknown, unknown>) => {
-    setNotice(errorText(result) ?? "This action could not be completed. Please try again.")
+    setNotice(errorText(result) ?? t("This action could not be completed. Please try again."))
   }
   const [submitting, setSubmitting] = useState(false)
   const [composerExpanded, setComposerExpanded] = useState(false)
@@ -253,7 +255,7 @@ function ChatView({
   const canSend = draftSendable(draft) && request !== null && !visionBlocked && !submitting && !sendState.waiting && (!id || !!view)
   const submit = async () => {
     if (visionBlocked) {
-      setNotice("This model cannot view images. Choose a vision model or remove the attached image.")
+      setNotice(t("This model cannot view images. Choose a vision model or remove the attached image."))
       return
     }
     if (!canSend || !request) return
@@ -275,7 +277,7 @@ function ChatView({
       // Allowed by the message's ID, before the message itself: allowing covers that one message.
       if (looks) {
         const allowed = await allowLook({ sessionId, messageId: payload.messageId })
-        if (allowed._tag === "Failure") throw new Error(errorText(Result.fromExit(allowed)) ?? "Could not send message.")
+        if (allowed._tag === "Failure") throw new Error(errorText(Result.fromExit(allowed)) ?? t("Could not send message."))
       }
       const exit = await send(payload)
       if (exit._tag === "Failure") {
@@ -284,7 +286,7 @@ function ChatView({
           clearLastFolder()
           invalidFolder = true
         }
-        throw new Error(errorText(Result.fromExit(exit)) ?? "Could not send message.")
+        throw new Error(errorText(Result.fromExit(exit)) ?? t("Could not send message."))
       }
       setLooks(false)
       if (!id) {
@@ -305,7 +307,7 @@ function ChatView({
       }
       input.current?.focus()
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not send message.")
+      setNotice(error instanceof Error ? error.message : t("Could not send message."))
       const typed = registry.get(draftAtom)
       const restored = mergeDrafts(current, typed)
       setDraft(invalidFolder ? { ...restored, cwd: undefined } : restored)
@@ -379,9 +381,9 @@ function ChatView({
   const pickerModels: readonly PickerModel[] = models.map((m) => {
     const found = localFor(m.id)
     const note = [
-      view && Option.isSome(view.model) && view.model.value !== m.id && view.transcript.entries.length > 0 ? `Re-reads ${number(view.context.used)} tokens` : null,
-      view !== null && m.context_length > 0 && view.context.used > m.context_length * 0.85 ? "will compact" : null,
-      m.id in saved ? "Custom settings" : null,
+      view && Option.isSome(view.model) && view.model.value !== m.id && view.transcript.entries.length > 0 ? t("Re-reads {count} tokens", { count: number(view.context.used) }) : null,
+      view !== null && m.context_length > 0 && view.context.used > m.context_length * 0.85 ? t("will compact") : null,
+      m.id in saved ? t("Custom settings") : null,
     ].filter(Boolean).join(" · ") || null
     return {
       model: m,
@@ -399,7 +401,7 @@ function ChatView({
   const loadingConversation = id !== null && Result.isInitial(watched) && opening?.sessionId !== id
 
   return (
-    <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={t("Chat")} className="flex min-h-0 flex-1 flex-col">
       <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
         {loadingConversation ? (
           <SkeletonLine className="h-7 text-[17px]" width="12rem" />
@@ -408,7 +410,7 @@ function ChatView({
         )}
         <Button variant="ghost" className="shrink-0" disabled={sendState.waiting} onClick={() => select(null)}>
           <PlusIcon />
-          New chat
+          {t("New chat")}
         </Button>
       </div>
       <div className="relative flex min-h-0 flex-1">
@@ -421,22 +423,22 @@ function ChatView({
             ) : loadingConversation ? (
               <ChatTranscriptSkeleton />
             ) : id && removed ? (
-              <p className="py-10 text-sm text-slate-500">This conversation was deleted.</p>
+              <p className="py-10 text-sm text-slate-500">{t("This conversation was deleted.")}</p>
             ) : Result.isFailure(watched) ? (
-              <ErrorNotice title="Couldn’t open this chat" description={errorText(watched) ?? "Please try again."} />
+              <ErrorNotice title={t("Couldn’t open this chat")} description={errorText(watched) ?? t("Please try again.")} />
             ) : !view || view.transcript.entries.length === 0 ? (
               <div className="flex h-full min-h-40 items-center justify-center">
                 <MagnitudeMark className="chat-mark" />
-                {mode === "chat" ? <h2 className="workspace-welcome">What can I help you with?</h2> : <h2 className="workspace-welcome">
-                  What would you like to work on in{" "}
-                  <SessionFolderPicker
-                    cwd={cwd}
-                    homeDirectory={homeDirectory}
-                    platform={platform}
-                    recentSessions={recentSessions}
-                    onChoose={chooseFolder}
-                  />
-                  ?
+                {mode === "chat" ? <h2 className="workspace-welcome">{t("What can I help you with?")}</h2> : <h2 className="workspace-welcome">
+                  {rich("What would you like to work on in {folder}?", {
+                    folder: <SessionFolderPicker
+                      cwd={cwd}
+                      homeDirectory={homeDirectory}
+                      platform={platform}
+                      recentSessions={recentSessions}
+                      onChoose={chooseFolder}
+                    />,
+                  })}
                 </h2>}
               </div>
             ) : (
@@ -454,14 +456,14 @@ function ChatView({
             {(notice || error) && (
               <div role="alert" className="mb-3 flex items-start justify-between gap-3 text-xs leading-5 text-red-600 dark:text-red-400">
                 <span>{notice ?? error}</span>
-                <button type="button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><XIcon /></button>
+                <button type="button" aria-label={t("Dismiss notice")} onClick={() => setNotice(null)}><XIcon /></button>
               </div>
             )}
             {visionBlocked && (
-              <p role="alert" className="mb-3 text-xs text-orange-700 dark:text-orange-400">This model cannot view images. Choose a vision model or remove the attached image.</p>
+              <p role="alert" className="mb-3 text-xs text-orange-700 dark:text-orange-400">{t("This model cannot view images. Choose a vision model or remove the attached image.")}</p>
             )}
-            {!settingsValid && <p role="alert" className="mb-3 text-xs text-red-600 dark:text-red-400">Check this model’s values in Settings → Chat before sending.</p>}
-            {overflows && <p className="mb-2 text-xs text-slate-500">The conversation will be compacted to fit this model.</p>}
+            {!settingsValid && <p role="alert" className="mb-3 text-xs text-red-600 dark:text-red-400">{t("Check this model’s values in Settings → Chat before sending.")}</p>}
+            {overflows && <p className="mb-2 text-xs text-slate-500">{t("The conversation will be compacted to fit this model.")}</p>}
             <Composer
               cwd={cwd}
               draft={draft}
@@ -493,7 +495,7 @@ function ChatView({
                   disabled={changing}
                   models={pickerModels}
                   model={model}
-                  name={model ? nameOf(model) : modelId ? "Model unavailable" : "Select model"}
+                  name={model ? nameOf(model) : modelId ? t("Model unavailable") : t("Select model")}
                   selected={selected}
                   onModel={(m) => patch({ field: "model", model: ServingModelId.make(m.id), reasoningEffort: chatStartingSettings(m, saved).reasoningEffort })}
                   onEffort={(next) => patch({ field: "reasoningEffort", reasoningEffort: next })}

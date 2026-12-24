@@ -184,7 +184,7 @@ function ModelsPage({ observation, occluded = false }: { observation: ServiceObs
 
   return <>
     <div className="workspace-page-head flex flex-wrap items-center justify-between gap-3">
-      <h1 className={pageLayout.pageTitle}>Models</h1>
+      <h1 className={pageLayout.pageTitle}>{t("Models")}</h1>
       {ready ? (
         <div role="tablist" aria-label={t("Models view")} className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-750 dark:bg-slate-850">
           <button
@@ -219,7 +219,7 @@ function ModelsPage({ observation, occluded = false }: { observation: ServiceObs
     <div>
       {!ready ? (
         Result.isFailure(observation.service)
-          ? <ErrorNotice title="Magnitude needs your attention" description="The inference service is unavailable." />
+          ? <ErrorNotice title={t("Magnitude needs your attention")} description={t("The inference service is unavailable.")} />
           : (() => {
               const stopping = Result.isSuccess(observation.service) && observation.service.value._tag === "Stopping"
               return <ModelsSkeleton startingService={!stopping} stoppingService={stopping} />
@@ -348,20 +348,20 @@ function LanguageRow() {
 function ChatWidthRow() {
   const [chatWidth, saveChatWidth] = useChatWidth()
   const options: ReadonlyArray<{ readonly value: ChatWidth; readonly label: string }> = [
-    { value: "standard", label: "Standard" },
-    { value: "wide", label: "Wide" },
-    { value: "full", label: "Full" },
+    { value: "standard", label: t("Standard") },
+    { value: "wide", label: t("Wide") },
+    { value: "full", label: t("Full") },
   ]
-  return <SettingsRow label="Chat width" hint="Maximum width of messages and the prompt composer." control={
-    <div className="inline-flex rounded-md border border-slate-300 p-0.5 dark:border-slate-700" role="group" aria-label="Chat width">
+  return <SettingsRow label={t("Chat width")} hint={t("Maximum width of messages and the prompt composer.")} control={
+    <div className="inline-flex rounded-md border border-slate-300 p-0.5 dark:border-slate-700" role="group" aria-label={t("Chat width")}>
       {options.map(({ value, label }) =>
         <Button key={value} size="sm" variant={chatWidth === value ? "secondary" : "ghost"} aria-pressed={chatWidth === value} onClick={() => saveChatWidth(value)}>{label}</Button>)}
     </div>} />
 }
 function ResetLayoutRow() {
   const hasCustom = useHasCustomLayout()
-  return <SettingsRow label="Reset layout" hint="Restore default chat width and panel sizes." control={
-    <Button size="sm" variant="outline" disabled={!hasCustom} onClick={resetWorkspaceLayout}>Reset</Button>} />
+  return <SettingsRow label={t("Reset layout")} hint={t("Restore default chat width and panel sizes.")} control={
+    <Button size="sm" variant="outline" disabled={!hasCustom} onClick={resetWorkspaceLayout}>{t("Reset")}</Button>} />
 }
 function LaunchAtLoginRow() {
   const { remote } = useRemoteAccess()
@@ -404,8 +404,8 @@ function ModelStorageRow() {
     <FolderPicker open={choosing} onOpenChange={setChoosing} initialPath={current ? Option.some(current.path) : Option.none()}
       title={t("Choose a folder for downloaded models")} description={t("Folders on the computer running Magnitude.")} confirmLabel={t("Use this folder")}
       onChoose={path => applyPath(Option.some(path))} />
-    <SettingsRow label="Model storage" alert={!busy && failure ? <ErrorNotice title="The model folder wasn’t saved" description={Option.getOrElse(refusal, () => "Check that the folder is available and writable, then try again.")} /> : Result.isFailure(settings) ? <ErrorNotice title="Couldn’t read the model folder setting" description="The folder used by the running service has not been changed." /> : current && Option.isSome(current.warning) ? <ErrorNotice severity="warning" title={current.source === "Configured" ? "Model folder blocks application updates" : "The saved model folder can’t be used"} description={current.warning.value} /> : undefined}
-      hint={current ? <span className="block truncate" title={current.path}>Current path is <span className="text-slate-700 dark:text-slate-300" data-testid="model-storage-path">{current.path}</span>{current.source === "Default" && " (default)"}</span>  : Result.isInitial(settings) ? <SkeletonLine className="h-4 text-xs" width="220px" /> : undefined}
+    <SettingsRow label={t("Model storage")} alert={!busy && failure ? <ErrorNotice title={t("The model folder wasn’t saved")} description={Option.getOrElse(refusal, () => t("Check that the folder is available and writable, then try again."))} /> : Result.isFailure(settings) ? <ErrorNotice title={t("Couldn’t read the model folder setting")} description={t("The folder used by the running service has not been changed.")} /> : current && Option.isSome(current.warning) ? <ErrorNotice severity="warning" title={current.source === "Configured" ? t("Model folder blocks application updates") : t("The saved model folder can’t be used")} description={serviceText(current.warning.value)} /> : undefined}
+      hint={current ? <span className="block truncate" title={current.path}>{rich(current.source === "Default" ? "Current path is {path} (default)" : "Current path is {path}", { path: <span className="text-slate-700 dark:text-slate-300" data-testid="model-storage-path">{current.path}</span> })}</span>  : Result.isInitial(settings) ? <SkeletonLine className="h-4 text-xs" width="220px" /> : undefined}
       control={<>
         {(current?.source === "Configured" || (current && Option.isSome(current.warning))) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => applyPath(Option.none())}>{t("Use default")}</Button>}
         <Button size="sm" variant="outline" disabled={!current || busy} onClick={chooseFolder}><FolderOpenIcon />{busy ? t("Switching…") : t("Change…")}</Button>
@@ -476,9 +476,9 @@ function NetworkAccessRows() {
   const reachable = current ? Option.getOrUndefined(reachableAt(current)) : undefined
   return <>
     {disconnect.dialog}
-    <SettingsRow label="Network access" hint={current ? <>{managed ? "Set by the container: it accepts connections on every interface with an API key. MAGNITUDE_NETWORK_KEY sets the key and MAGNITUDE_ALLOWED_HOSTS adds host names. " : remote ? "Network access settings can only be changed on the computer running Magnitude. " : "Let other devices on your network use Magnitude for inference. "}<a href={managed ? "https://docs.magnitude.dev/installation/docker" : "https://docs.magnitude.dev/api/network-access"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-slate-700 hover:underline dark:text-slate-300">{managed ? "Docker guide" : "Network access guide"}<ArrowUpRightIcon aria-hidden="true" className="size-3" /></a></> : Result.isInitial(settings) ? <SkeletonLine className="h-4 text-xs" width="240px" /> : undefined}
-      alert={!busy && failure ? <ErrorNotice title="Network settings weren’t saved" description="Your previous saved settings are still in use." /> : Result.isFailure(settings) ? <ErrorNotice title="Couldn’t read network settings" description="The running service’s network settings have not been changed." /> : current && Option.isSome(current.warning) ? <ErrorNotice severity="warning" title={networkWarningTitle(current.warning.value)} description={current.warning.value} /> : undefined}
-      control={current && <Switch aria-label="Network access" checked={current.enabled} disabled={busy} onCheckedChange={checked => checked ? update({ enabled: Option.some(true) }) : disconnect.warn("TurnOffNetworkAccess", () => update({ enabled: Option.some(false) }))} />}>
+    <SettingsRow label={t("Network access")} hint={current ? <>{managed ? t("Set by the container: it accepts connections on every interface with an API key. MAGNITUDE_NETWORK_KEY sets the key and MAGNITUDE_ALLOWED_HOSTS adds host names.") : remote ? t("Network access settings can only be changed on the computer running Magnitude.") : t("Let other devices on your network use Magnitude for inference.")}{" "}<a href={managed ? "https://docs.magnitude.dev/installation/docker" : "https://docs.magnitude.dev/api/network-access"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-slate-700 hover:underline dark:text-slate-300">{managed ? t("Docker guide") : t("Network access guide")}<ArrowUpRightIcon aria-hidden="true" className="size-3" /></a></> : Result.isInitial(settings) ? <SkeletonLine className="h-4 text-xs" width="240px" /> : undefined}
+      alert={!busy && failure ? <ErrorNotice title={t("Network settings weren’t saved")} description={t("Your previous saved settings are still in use.")} /> : Result.isFailure(settings) ? <ErrorNotice title={t("Couldn’t read network settings")} description={t("The running service’s network settings have not been changed.")} /> : current && Option.isSome(current.warning) ? <ErrorNotice severity="warning" title={networkWarningTitle(current.warning.value)} description={serviceText(current.warning.value)} /> : undefined}
+      control={current && <Switch aria-label={t("Network access")} checked={current.enabled} disabled={busy} onCheckedChange={checked => checked ? update({ enabled: Option.some(true) }) : disconnect.warn("TurnOffNetworkAccess", () => update({ enabled: Option.some(false) }))} />}>
       {current?.pending && !managed && <div className="mt-2"><RestartRequired storage={Option.none()} network={Option.some(current)} /></div>}
     </SettingsRow>
     {current?.enabled && <>
@@ -492,13 +492,13 @@ function NetworkAccessRows() {
         control={<>{!readOnly && <Button size="sm" variant="ghost" disabled={busy} onClick={() => disconnect.warn("RegenerateKey", () => regenerate({}))}>{t("Regenerate")}</Button>}<span className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400"><span aria-hidden="true">{t("Require")}</span><Switch aria-label={t("Require API key")} checked={current.requireApiKey} disabled={busy} onCheckedChange={checked => checked ? update({ requireApiKey: Option.some(true) }) : disconnect.warn("StopRequiringKey", () => update({ requireApiKey: Option.some(false) }))} /></span></>}>
         {Option.isSome(current.apiKey) && (current.requireApiKey || current.remoteApp) && <div className="mt-2"><CopyCommand command={current.apiKey.value} label={t("Copy API key")} /></div>}
       </SettingsRow>
-      <SettingsRow nested label="Remote web interface"
-        hint={managed ? "Always on in a container. Anyone with the network API key can sign in to the web interface to manage models and chats." : "Let other devices open this web interface using the API key above. Anyone with the key can manage models and chats; bind to Tailscale or a private IP rather than all interfaces."}
-        control={<Switch aria-label="Remote web interface" checked={current.remoteApp} disabled={busy} onCheckedChange={checked => update({ remoteApp: Option.some(checked) })} />}>
-        {current.remoteApp && reachable && !managed && !current.pending && <div className="mt-2"><CopyCommand command={webAppUrl(reachable, current.port, current.tls)} label="Copy web interface URL" /></div>}
+      <SettingsRow nested label={t("Remote web interface")}
+        hint={managed ? t("Always on in a container. Anyone with the network API key can sign in to the web interface to manage models and chats.") : t("Let other devices open this web interface using the API key above. Anyone with the key can manage models and chats; bind to Tailscale or a private IP rather than all interfaces.")}
+        control={<Switch aria-label={t("Remote web interface")} checked={current.remoteApp} disabled={busy} onCheckedChange={checked => update({ remoteApp: Option.some(checked) })} />}>
+        {current.remoteApp && reachable && !managed && !current.pending && <div className="mt-2"><CopyCommand command={webAppUrl(reachable, current.port, current.tls)} label={t("Copy web interface URL")} /></div>}
       </SettingsRow>
-      {reachable && !managed && <SettingsRow nested label="Reachable at" hint={`Use this as the OpenAI-compatible base URL on other devices${current.requireApiKey ? ", with the API key above" : ""}. Anthropic-compatible apps use /inference/anthropic on the same address.`}>
-        <div className="mt-2"><CopyCommand command={inferenceUrl(reachable, current.port, current.tls)} label="Copy base URL" /></div>
+      {reachable && !managed && <SettingsRow nested label={t("Reachable at")} hint={current.requireApiKey ? t("Use this as the OpenAI-compatible base URL on other devices, with the API key above. Anthropic-compatible apps use /inference/anthropic on the same address.") : t("Use this as the OpenAI-compatible base URL on other devices. Anthropic-compatible apps use /inference/anthropic on the same address.")}>
+        <div className="mt-2"><CopyCommand command={inferenceUrl(reachable, current.port, current.tls)} label={t("Copy base URL")} /></div>
       </SettingsRow>}
     </>}
   </>
@@ -592,7 +592,7 @@ function AboutRow() {
   return <>{dialog}<SettingsRow label={version} hint={Result.isInitial(observation) ? <SkeletonLine className="h-4 text-xs" width="160px" /> : message}
     children={current?._tag === "ImageAvailable" && <div className="mt-2"><CopyCommand command={`docker pull ${current.image}`} label={t("Copy pull command")} /></div>}
     alert={hasFailure && !busy ? <ErrorNotice
-      title={Result.isFailure(discarding) && !discarding.waiting ? "Couldn’t discard the update" : current?._tag === "InstallationFailed" ? `Update ${current.version} wasn’t completed` : checkFailed ? "Couldn’t check for updates" : "The update couldn’t finish"}
+      title={Result.isFailure(discarding) && !discarding.waiting ? t("Couldn’t discard the update") : current?._tag === "InstallationFailed" ? t("Update {version} wasn’t completed", { version: current.version }) : checkFailed ? t("Couldn’t check for updates") : t("The update couldn’t finish")}
       description={updateAlertDescription(snapshot)}
       actions={actions} /> : undefined}
     control={hasFailure ? busy ? <span className="text-xs text-slate-500">{t("Working…")}</span> : null : <>
@@ -743,7 +743,7 @@ function SettingsModal({ observation, initial, onClose }: { observation: Service
   useEffect(() => { if (!remote) refreshUpdateState({}) }, [client, remote])
   useAtomMount(useMemo(() => Atom.make(Effect.all([Atom.refresh(client.Configuration.GetModelStorage({})), Atom.refresh(client.Configuration.GetModelIdleTimeout({})), Atom.refresh(client.Configuration.GetNetworkAccess({})), Atom.refresh(client.Models.ListModelLocations({}))], { discard: true })), [client]))
   const choose = (next: SettingsTab) => { setLocations(false); setTab(next) }
-  return <AppModal title={t("Settings")} onClose={onClose}>
+  return <AppModal title={t("Settings")} settings onClose={onClose}>
     <div className={narrow ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
       {narrow
         ? <div className="shrink-0 border-b border-slate-200 px-6 py-3 dark:border-slate-750">
@@ -752,7 +752,7 @@ function SettingsModal({ observation, initial, onClose }: { observation: Service
               <SelectContent>{settingsTabs().map(({ key, label }) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-        : <nav aria-label={t("Settings sections")} className="flex w-44 shrink-0 flex-col gap-0.5 border-r border-slate-200 p-3 dark:border-slate-750">
+        : <nav aria-label={t("Settings sections")} data-settings-sections className="flex w-44 shrink-0 flex-col gap-0.5 border-r border-slate-200 p-3 dark:border-slate-750">
             {settingsTabs().map(({ key, label, icon: TabIcon }) =>
               <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => choose(key)}
                 className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium ${tab === key ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>
@@ -783,7 +783,7 @@ function SettingsModal({ observation, initial, onClose }: { observation: Service
             actionLabel={t("Try again")}
           >
             {tab === "general" && <><ThisMachine /><div className="mt-4" /><SettingsStatus observation={observation} /><SettingsGroup><LaunchAtLoginRow /><AutomaticUpdatesRow /><HuggingFaceRow /><ModelIdleTimeoutRow /></SettingsGroup></>}
-            {tab === "appearance" && <><SettingsGroup label="Theme"><ThemeRow /></SettingsGroup><SettingsGroup label="Layout"><ChatWidthRow /><ResetLayoutRow /></SettingsGroup></>}
+            {tab === "appearance" && <><SettingsGroup label={t("Theme")}><ThemeRow /></SettingsGroup><SettingsGroup label={t("Layout")}><ChatWidthRow /><ResetLayoutRow /></SettingsGroup></>}
             {tab === "chat" && <ChatModelSettings initialModel={shortcut ?? undefined} onOpenModels={() => { onClose(); navigate("models") }} />}
             {tab === "skills" && <SkillsSettings onOpenChat={() => navigate("chat")} />}
             {tab === "storage" && <SettingsGroup><ModelStorageRow /><ModelLocationsRow onManage={() => setLocations(true)} /></SettingsGroup>}
@@ -817,7 +817,7 @@ export function App() {
       : service?._tag === "Failed" || service?._tag === "CleanupFailed" ? <MagnitudeCouldNotStart service={service} canRetry={observation.canRetry} onOpenStatus={() => navigate("settings")} />
       : service?._tag === "Starting" && service.retry ? <MagnitudeStartupRetrying retry={service.retry} onOpenStatus={() => navigate("settings")} />
       : main === "chat" ? <ChatPage observation={observation} />
-      : main === "connections" ? <><h1 className={`${pageLayout.pageTitle} workspace-page-head mb-4`}>Connections</h1><Connections serviceReady={service?._tag === "Ready"} selectedModel={Option.none()} /></>
+      : main === "connections" ? <><h1 className={`${pageLayout.pageTitle} workspace-page-head mb-4`}>{t("Connections")}</h1><Connections serviceReady={service?._tag === "Ready"} selectedModel={Option.none()} /></>
       : <ModelsPage key={visit} observation={observation} occluded={onboarding} />}
     </AppShell>
     {page !== main && <SettingsModal key={page} observation={observation} initial={settingsTabFor(page)} onClose={() => navigate(main)} />}
@@ -919,7 +919,7 @@ function SidebarResizeHandle({
       className="workspace-sidebar-resize"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={t("Resize sidebar")}
       aria-valuemin={MIN_SIDEBAR_WIDTH}
       aria-valuemax={max}
       aria-valuenow={Math.round(width)}
@@ -963,7 +963,7 @@ export function AppShell({ page, navigate, platform, serviceState, footer, child
   const effectiveSidebar = sidebarWidthFor(preferredSidebar, width)
   const sidebarMax = maxSidebarWidth(width)
   const pending = useSidebarUpdate().update._tag !== "None"
-  const label = hidden ? (pending ? "Expand sidebar, update available" : "Expand sidebar") : "Collapse sidebar"
+  const label = hidden ? (pending ? t("Expand sidebar, update available") : t("Expand sidebar")) : t("Collapse sidebar")
   const select = useAtomSet(selectedSession)
   const open = (target: ApplicationPage) => { setDrawer(false); navigate?.(target) }
   const link = (target: ApplicationPage, name: string, Glyph: Icon) => (
@@ -979,20 +979,20 @@ export function AppShell({ page, navigate, platform, serviceState, footer, child
     onKeyDown={event => {
       if (drawer && event.key === "Escape") setDrawer(false)
     }}>
-    {narrow && drawer && <button aria-label="Dismiss navigation" className="absolute inset-0 z-[6] bg-black/40" onClick={() => setDrawer(false)} />}
-    <nav id="workspace-sidebar" className="workspace-nav" data-drawer={narrow} aria-label="Workspace" inert={hidden} aria-hidden={hidden}>
+    {narrow && drawer && <button aria-label={t("Dismiss navigation")} className="absolute inset-0 z-[6] bg-black/40" onClick={() => setDrawer(false)} />}
+    <nav id="workspace-sidebar" className="workspace-nav" data-drawer={narrow} aria-label={t("Workspace")} inert={hidden} aria-hidden={hidden}>
       <div className="workspace-strip">
         <div className="workspace-nav-head" data-window-drag-region />
         <button className="workspace-compose" disabled={!navigate || serviceState !== "ready"}
           onClick={() => { select(null); open("chat") }}>
-          <PlusIcon aria-hidden="true" size={16} weight="bold" />New Chat
+          <PlusIcon aria-hidden="true" size={16} weight="bold" />{t("New Chat")}
         </button>
-        {link("chat", "Chat", ChatCircleIcon)}
-        {link("models", "Models", CubeIcon)}
-        {link("connections", "Connections", PlugsIcon)}
+        {link("chat", t("Chat"), ChatCircleIcon)}
+        {link("models", t("Models"), CubeIcon)}
+        {link("connections", t("Connections"), PlugsIcon)}
         <SidebarChats page={page} covered={covered || drawer || (panel.open && panel.expanded)} navigate={navigate} onNavigate={() => setDrawer(false)} serviceState={serviceState ?? "unavailable"} />
         <div className="mt-auto empty:hidden"><SidebarUpdatePill navigate={navigate} onNavigate={() => setDrawer(false)} /></div>
-        {link("settings", "Settings", GearSixIcon)}
+        {link("settings", t("Settings"), GearSixIcon)}
       </div>
     </nav>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={narrow && drawer}>

@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useAtomSet } from "@effect-atom/atom-react"
 import { Option } from "effect"
-import { useAgentClient } from "@magnitudedev/client-common"
+import { t, useAgentClient } from "@magnitudedev/client-common"
 import { SESSION_TITLE_MAX_LENGTH, type SessionId } from "@magnitudedev/sdk"
 import { displayFolderPath, folderLabel } from "./folder"
 import { renameOf } from "./rename"
@@ -39,7 +39,7 @@ export function ChatTitle({
       {current !== null ? (
         <input
           autoFocus
-          aria-label="Chat name"
+          aria-label={t("Chat name")}
           maxLength={SESSION_TITLE_MAX_LENGTH}
           value={current.title}
           onFocus={(event) => event.currentTarget.select()}
@@ -53,11 +53,11 @@ export function ChatTitle({
         />
       ) : (
         <h1
-          title={session ? "Double-click to rename" : undefined}
+          title={session ? t("Double-click to rename") : undefined}
           onDoubleClick={() => { if (session) setEditing({ sessionId: session.id, from: session.title, title: session.title }) }}
           className={`${TITLE_CLASS} truncate border border-transparent ${session ? "cursor-default select-none" : ""}`}
         >
-          {session?.title ?? "Chat"}
+          {session?.title ?? t("Chat")}
         </h1>
       )}
     </div>

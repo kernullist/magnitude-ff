@@ -19,36 +19,36 @@ export function OtherApps({ origin, model, platform, remote = false, networkAcce
   const urls = { OpenAI: origin + "/inference/v1", Anthropic: origin + "/inference/anthropic" }
   const docs = "https://docs.magnitude.dev/integrations/other-agents"
   return (
-    <section className="workspace-api" aria-label="Manual setup">
+    <section className="workspace-api" aria-label={t("Manual setup")}>
       <div className="workspace-sectionhead">
-        <h2>Manual setup</h2>
+        <h2>{t("Manual setup")}</h2>
         <a href={docs} target="_blank" rel="noreferrer">
-          Learn more <ArrowUpRightIcon size={13} />
+          {t("Learn more")} <ArrowUpRightIcon size={13} />
         </a>
       </div>
       <div className="workspace-api-body">
         <div className="workspace-protocols">
           {(["OpenAI", "Anthropic"] as const).map((p) => (
             <button key={p} aria-pressed={p === protocol} onClick={() => setProtocol(p)}>
-              {p} compatible
+              {t("{name} compatible", { name: p })}
             </button>
           ))}
         </div>
 
         <div className="workspace-endpoints">
           <div className="workspace-endpoint">
-            <h3>Base URL</h3>
-            <CopyCommand key={protocol} label={"Copy " + protocol + " base URL"} command={urls[protocol]} />
+            <h3>{t("Base URL")}</h3>
+            <CopyCommand key={protocol} label={t("Copy {name} base URL", { name: protocol })} command={urls[protocol]} />
           </div>
         </div>
         <div className="workspace-api-help">
           <span>
-            {remote ? "Send the Network access key · Copy the key from Network access in " : networkAccess ? "Any API key works · Other devices use the address and API key under Network access in " : "Any API key works · "}
-            <button onClick={onOpenSettings}>{remote || networkAccess ? "Settings" : "Network access in Settings"}</button>
+            {rich(remote ? "Send the Network access key · Copy the key from Network access in {settings}" : networkAccess ? "Any API key works · Other devices use the address and API key under Network access in {settings}" : "Any API key works · {settings}",
+              { settings: <button onClick={onOpenSettings}>{remote || networkAccess ? t("Settings") : t("Network access in Settings")}</button> })}
           </span>
           {protocol === "OpenAI" && (
             <button aria-expanded={example} onClick={() => toggle(!example)}>
-              Example request
+              {t("Example request")}
               <CaretDownIcon size={13} />
             </button>
           )}
@@ -57,7 +57,7 @@ export function OtherApps({ origin, model, platform, remote = false, networkAcce
           <CopyCommand
             multiline
             command={exampleRequest(urls.OpenAI, model ?? "MODEL_ID", platform, remote)}
-            label="Copy example request"
+            label={t("Copy example request")}
           />
         )}
       </div>

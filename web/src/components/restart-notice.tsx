@@ -13,8 +13,8 @@ export const reachableAt = (settings: NetworkReach): Option.Option<string> => !s
 /** Heading for a network-access warning banner, matching whether the problem is TLS or the bound address. */
 export const networkWarningTitle = (warning: string): string =>
   warning.includes("network.tls")
-    ? "Network TLS couldn’t be used"
-    : "The saved network address couldn’t be used"
+    ? t("Network TLS couldn’t be used")
+    : t("The saved network address couldn’t be used")
 
 /** Why a restart is needed, from what the service serves now against what is saved. */
 export const restartReason = (pending: { readonly storage: boolean; readonly network: Option.Option<NetworkReach> }): string => {

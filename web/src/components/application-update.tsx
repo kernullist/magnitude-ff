@@ -32,15 +32,15 @@ export const updateAlertDescription = (
   if (current?._tag === "InstallationFailed") {
     const detail = current.message.trim()
     return detail.length > 0
-      ? `${detail} Retry it, or discard its download.`
-      : "The prepared update is still available. Retry it, or discard its download."
+      ? t("{detail} Retry it, or discard its download.", { detail: serviceText(detail) })
+      : t("The prepared update is still available. Retry it, or discard its download.")
   }
   if (current?._tag === "Ready") {
-    return "The prepared update is still available. Retry it, or discard its download."
+    return t("The prepared update is still available. Retry it, or discard its download.")
   }
-  if (snapshot?.check._tag === "Failed") return snapshot.check.message
-  if (current?._tag === "Failed") return current.message
-  return "Check your connection before trying again."
+  if (snapshot?.check._tag === "Failed") return serviceText(snapshot.check.message)
+  if (current?._tag === "Failed") return serviceText(current.message)
+  return t("Check your connection before trying again.")
 }
 
 export const automaticUpdates = (observation: Result.Result<ApplicationUpdateState, unknown>): AutomaticUpdates => {

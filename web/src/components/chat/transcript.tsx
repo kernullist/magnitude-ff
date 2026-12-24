@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from "react"
 import { Effect, Option } from "effect"
 import type { LiveState, NoticeEntry, SessionId, StoredFile, TranscriptEntry, UserPart } from "@magnitudedev/sdk"
-import { activitySummary, duration, thoughtLabel, thoughtMs, timeline, toolLine, turnMetrics, type BlockItem, type TimelineItem } from "@magnitudedev/client-common"
+import { activitySummary, duration, t, thoughtLabel, thoughtMs, timeline, toolLine, turnMetrics, type BlockItem, type TimelineItem } from "@magnitudedev/client-common"
 import {
   BrainIcon,
   CaretRightIcon,
@@ -31,7 +31,7 @@ export interface TranscriptActions {
 const baseName = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
 
 export const storedFileLabel = (file: StoredFile): string =>
-  Option.getOrElse(file.name, () => file.mediaType.startsWith("image/") ? "image" : file.id)
+  Option.getOrElse(file.name, () => file.mediaType.startsWith("image/") ? t("image") : file.id)
 
 export const userPartLabel = (part: Exclude<UserPart, { _tag: "text" }>): string => {
   switch (part._tag) {
@@ -58,7 +58,7 @@ export function SavedFileChip({ file, onOpen, onRemove }: { file: StoredFile; on
         <Icon aria-hidden="true" />
         <span className="truncate">{label}</span>
       </button>
-      {onRemove && <button type="button" aria-label={`Remove ${label}`} className="chat-chip-remove" onClick={onRemove}>×</button>}
+      {onRemove && <button type="button" aria-label={t("Remove {name}", { name: label })} className="chat-chip-remove" onClick={onRemove}>×</button>}
     </span>
   )
 }
@@ -138,7 +138,7 @@ function workedFor(items: readonly BlockItem[]) {
     if (from !== undefined) start = Math.min(start, from)
     if (to !== undefined) end = Math.max(end, to)
   }
-  return start > end ? "Activity" : "Worked for " + (end - start < 1000 ? "<1s" : duration(end - start))
+  return start > end ? t("Activity") : t("Worked for {duration}", { duration: end - start < 1000 ? "<1s" : duration(end - start) })
 }
 
 /** Keep one disclosure mounted as the latest step changes. Commands and output live inside it. */
@@ -179,8 +179,8 @@ export function ActivityRow({
   const stopped = item.calls.some((call) => Option.isSome(call.started) && Option.exists(call.end, ({ outcome }) => outcome._tag === "interrupted"))
   const status = running
     ? latest._tag === "thought" ? <ThinkingFor started={latest.started} />
-      : latestLine?.tone === "error" ? "Working"
-      : latestLine?.kind === "shell" ? "Running command"
+      : latestLine?.tone === "error" ? t("Working")
+      : latestLine?.kind === "shell" ? t("Running command")
       : [latestLine?.label, latestLine && Option.getOrUndefined(latestLine.target)].filter(Boolean).join(" ")
     : item.calls.length === 0 ? activitySummary(item) : workedFor(item.items)
   return (
@@ -216,8 +216,8 @@ function CopyText({ text, label, notify }: { text: string; label: string; notify
     return () => clearTimeout(timer)
   }, [copied])
   return (
-    <button type="button" className="chat-message-action" aria-label={copied ? "Copied" : label} disabled={text.length === 0}
-      onClick={() => Effect.runFork(writeClipboardText(text).pipe(Effect.match({ onSuccess: () => setCopied(true), onFailure: () => notify("Couldn't copy to the clipboard.") })))}>
+    <button type="button" className="chat-message-action" aria-label={copied ? t("Copied") : label} disabled={text.length === 0}
+      onClick={() => Effect.runFork(writeClipboardText(text).pipe(Effect.match({ onSuccess: () => setCopied(true), onFailure: () => notify(t("Couldn't copy to the clipboard.")) })))}>
       {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
   )
@@ -228,12 +228,12 @@ function TurnEnd({ item, ended, notify }: { item: Extract<TimelineItem, { _tag: 
   const { prefillTokensPerSecond, tokensPerSecond } = turnMetrics(item.steps)
   return (
     <div className="chat-turn-end">
-      <span className="chat-turn-time">Worked for {duration(ended - item.started)}</span>
+      <span className="chat-turn-time">{t("Worked for {duration}", { duration: duration(ended - item.started) })}</span>
       <span className="chat-message-actions chat-turn-actions">
         <SentAt time={ended} />
-        {prefillTokensPerSecond !== undefined && <span>· Prefill {number(Math.round(prefillTokensPerSecond))} tok/s</span>}
-        {tokensPerSecond !== undefined && <span>· Decode {number(Math.round(tokensPerSecond))} tok/s</span>}
-        {item.text.length > 0 && <CopyText text={item.text} label="Copy response" notify={notify} />}
+        {prefillTokensPerSecond !== undefined && <span>{t("· Prefill {speed} tok/s", { speed: number(Math.round(prefillTokensPerSecond)) })}</span>}
+        {tokensPerSecond !== undefined && <span>{t("· Decode {speed} tok/s", { speed: number(Math.round(tokensPerSecond)) })}</span>}
+        {item.text.length > 0 && <CopyText text={item.text} label={t("Copy response")} notify={notify} />}
       </span>
     </div>
   )
@@ -242,15 +242,15 @@ function TurnEnd({ item, ended, notify }: { item: Extract<TimelineItem, { _tag: 
 const noticeText = (kind: NoticeEntry["kind"]) => {
   switch (kind) {
     case "stopped":
-      return "Stopped"
+      return t("Stopped")
     case "closed":
-      return "Stopped when Magnitude closed. Send a message to continue."
+      return t("Stopped when Magnitude closed. Send a message to continue.")
     case "tool_limit":
-      return "Paused after 100 tool calls. Send a message to continue."
+      return t("Paused after 100 tool calls. Send a message to continue.")
     case "failed":
-      return "The model could not finish this turn."
+      return t("The model could not finish this turn.")
     case "compaction_failed":
-      return "This conversation no longer fits in the model’s context and could not be summarized. Start a new conversation to continue."
+      return t("This conversation no longer fits in the model’s context and could not be summarized. Start a new conversation to continue.")
   }
 }
 
@@ -307,7 +307,7 @@ export const Transcript = memo(function Transcript({
             return (
               <div key={item.key} role="alert" className="chat-notice" data-kind="failed">
                 {item.headline}
-                <details className="chat-failure-detail"><summary>Details</summary><pre>{item.detail}</pre></details>
+                <details className="chat-failure-detail"><summary>{t("Details")}</summary><pre>{item.detail}</pre></details>
               </div>
             )
           case "compaction":
@@ -315,14 +315,14 @@ export const Transcript = memo(function Transcript({
             return (
               <div key={item.key} className="chat-divider">
                 {Option.exists(item.entry.end, (end) => end.outcome._tag === "completed")
-                  ? "Earlier conversation summarized"
+                  ? t("Earlier conversation summarized")
                   : Option.exists(item.entry.end, (end) => end.outcome._tag === "interrupted")
-                  ? "Stopped summarizing"
-                  : "Couldn't summarize the earlier conversation"}
+                  ? t("Stopped summarizing")
+                  : t("Couldn't summarize the earlier conversation")}
               </div>
             )
           case "model_switched":
-            return <div key={item.key} className="chat-divider">Switched to {actions.modelName(item.entry.model)}</div>
+            return <div key={item.key} className="chat-divider">{t("Switched to {model}", { model: actions.modelName(item.entry.model) })}</div>
         }
   }
 })
@@ -346,7 +346,7 @@ function UserMessage({ item, actions }: { item: Extract<TimelineItem, { _tag: "u
         </div>
       )}
       <span className="chat-message-actions -mt-1">
-        {text.length > 0 && <CopyText text={text} label="Copy message" notify={actions.notify} />}
+        {text.length > 0 && <CopyText text={text} label={t("Copy message")} notify={actions.notify} />}
         <SentAt time={item.entry.time} />
       </span>
     </div>

@@ -47,7 +47,7 @@ import {
 } from "./parts"
 import {
   describePerformanceFilter,
-  EXPLORE_SORT_OPTIONS,
+  exploreSortOptions,
   ExploreFilterMenu,
   formatSortSummary,
   ModelSortMenu,
@@ -967,23 +967,23 @@ export function ExploreView({
   const searchPickCards = filteredPicks.length > 0
     ? <div className="space-y-2">{filteredPicks.map(({ model, note }) => card(model, note, false, true))}</div>
     : null
-  const renderFilteredEmpty = (more: ExploreMore, itemLabel: string) => {
+  const renderFilteredEmpty = (more: ExploreMore, noun: "model" | "result") => {
     const summary = describePerformanceFilter(performanceFilter)
     return (
       <div className={cn(cardClass, "flex flex-col items-center gap-2.5 px-6 py-8 text-center")}>
         <p className="text-[13px] font-medium text-slate-800 dark:text-slate-200">
-          No loaded {itemLabel} match {summary}
+          {noun === "model" ? t("No loaded models match {filters}", { filters: summary }) : t("No loaded results match {filters}", { filters: summary })}
         </p>
         <p className="max-w-md text-xs text-slate-500">
-          Try lowering the speed threshold, resetting filters, or checking more models from Hugging Face.
+          {t("Try lowering the speed threshold, resetting filters, or checking more models from Hugging Face.")}
         </p>
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setPerformanceFilter(EMPTY_PERFORMANCE_FILTER)}>
-            Reset filters
+            {t("Reset filters")}
           </Button>
           {(more?._tag === "Auto" || more?._tag === "Manual") && (
             <Button size="sm" variant="ghost" onClick={more.onMore}>
-              Check more {itemLabel}
+              {noun === "model" ? t("Check more models") : t("Check more results")}
             </Button>
           )}
         </div>
@@ -1053,8 +1053,13 @@ export function ExploreView({
     setSort("default")
   }
   const renderOrderCaption = (shownCount: number, totalCount: number, noun: "model" | "result") => {
-    const plural = (count: number) => `${count} ${count === 1 ? noun : `${noun}s`}`
-    const base = hasActiveFilter ? `Showing ${shownCount} of ${totalCount} ${noun}s` : plural(totalCount)
+    const plural = (count: number) => noun === "model"
+      ? (count === 1 ? t("1 model") : t("{count} models", { count }))
+      : (count === 1 ? t("1 result") : t("{count} results", { count }))
+    const showing = () => noun === "model"
+      ? t("Showing {shown} of {total} models", { shown: shownCount, total: totalCount })
+      : t("Showing {shown} of {total} results", { shown: shownCount, total: totalCount })
+    const base = hasActiveFilter ? showing() : plural(totalCount)
     const details = [filterSummary, sortSummary].filter(Boolean)
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-slate-500">
@@ -1065,7 +1070,7 @@ export function ExploreView({
             onClick={resetOrdering}
             className="cursor-pointer font-medium text-blue-600 hover:underline dark:text-blue-400"
           >
-            Reset
+            {t("Reset")}
           </button>
         )}
       </span>
@@ -1085,25 +1090,25 @@ export function ExploreView({
     const popularBusy = popular._tag === "Ready" && (popular.more?._tag === "Loading" || popular.more?._tag === "Checking")
     const popularBackfilling = popular._tag === "Ready" && (popularBusy || willAutoBackfill(visiblePopular.length, popular.more))
     const inlineStatusLabel = popular._tag === "Loading"
-      ? "Loading…"
+      ? t("Loading…")
       : popular._tag === "Ready" && readyRows.length === 0 && popular.checking
-        ? "Checking…"
+        ? t("Checking…")
         : null
     const renderTooLargeSection = () => showTooLargeDivider ? (
       <div className={readyRows.length > 0 || (popular._tag === "Ready" && popular.checking) ? "mt-5" : undefined}>
         <div className="mb-2.5 flex items-center gap-3">
-          <span className="text-xs font-medium text-slate-500">Needs more memory</span>
+          <span className="text-xs font-medium text-slate-500">{t("Needs more memory")}</span>
           <span aria-hidden="true" className="h-px flex-1 bg-slate-200 dark:bg-slate-750" />
         </div>
         {renderRows(tooLargeRows)}
       </div>
     ) : null
     return (
-      <section aria-label="Popular on Hugging Face">
+      <section aria-label={t("Popular on Hugging Face")}>
         <div className="mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 font-heading text-sm font-semibold leading-5 text-slate-900 dark:text-slate-100">
             <HuggingFaceLogo className="size-4 shrink-0" />
-            <span>Popular on Hugging Face</span>
+            <span>{t("Popular on Hugging Face")}</span>
             {inlineStatusLabel && (
               <span
                 role="status"
@@ -1116,7 +1121,7 @@ export function ExploreView({
             )}
           </span>
           <div className="flex items-center gap-1">
-            <div role="tablist" aria-label="Popular on Hugging Face category" className="flex items-center gap-1">
+            <div role="tablist" aria-label={t("Popular on Hugging Face category")} className="flex items-center gap-1">
               {popularTabs().map(tab => (
                 <button
                   key={tab.id}
@@ -1142,8 +1147,8 @@ export function ExploreView({
             <ModelSortMenu
               value={sort}
               onChange={setSort}
-              options={EXPLORE_SORT_OPTIONS}
-              label="Sort models"
+              options={exploreSortOptions()}
+              label={t("Sort models")}
               disabled={!hasPopularRows}
               testId="explore-sort"
             />
@@ -1170,19 +1175,19 @@ export function ExploreView({
               ? renderRows(visiblePopular)
               : popularBackfilling
                 ? <>
-                    <SearchStatus>Checking more models…</SearchStatus>
+                    <SearchStatus>{t("Checking more models…")}</SearchStatus>
                     <OfferedModelsSkeleton count={2} />
                   </>
-                : renderFilteredEmpty(popular.more, "models")}
+                : renderFilteredEmpty(popular.more, "model")}
             {visiblePopular.length > 0 && (
               popular.more?._tag === "Loading" ? (
-                <div className="mt-2"><SearchStatus className="mt-4">Loading more models…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+                <div className="mt-2"><SearchStatus className="mt-4">{t("Loading more models…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
               ) : popular.more?._tag === "Checking" || popularBackfilling ? (
-                <div className="mt-2"><SearchStatus className="mt-3">Checking more models…</SearchStatus></div>
+                <div className="mt-2"><SearchStatus className="mt-3">{t("Checking more models…")}</SearchStatus></div>
               ) : (popular.more?._tag === "Auto" || popular.more?._tag === "Manual") ? (
                 <div className="mt-3 flex justify-center">
                   <Button variant="ghost" size="sm" onClick={popular.more.onMore}>
-                    {hasActiveFilter ? "Check more models" : "More models"}
+                    {hasActiveFilter ? t("Check more models") : t("More models")}
                   </Button>
                 </div>
               ) : null
@@ -1200,7 +1205,7 @@ export function ExploreView({
             {(popular.more?._tag === "Auto" || popular.more?._tag === "Manual") && (
               <div className="mt-3 flex justify-center">
                 <Button variant="ghost" size="sm" onClick={popular.more.onMore}>
-                  More models
+                  {t("More models")}
                 </Button>
               </div>
             )}
@@ -1263,7 +1268,7 @@ export function ExploreView({
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             {renderOrderCaption(visibleRows.length, results.rows.length, "result")}
             <div className="flex items-center gap-1">
-              <ModelSortMenu value={sort} onChange={setSort} options={EXPLORE_SORT_OPTIONS} label="Sort results" testId="explore-sort" />
+              <ModelSortMenu value={sort} onChange={setSort} options={exploreSortOptions()} label={t("Sort results")} testId="explore-sort" />
               <ExploreFilterMenu filter={performanceFilter} onChange={setPerformanceFilter} testId="explore-filter" />
             </div>
           </div>
@@ -1274,34 +1279,34 @@ export function ExploreView({
             ? renderRows(visibleRows)
             : searchBackfilling
               ? <>
-                  <SearchStatus>Checking more models…</SearchStatus>
+                  <SearchStatus>{t("Checking more models…")}</SearchStatus>
                   <OfferedModelsSkeleton count={2} />
                 </>
-              : renderFilteredEmpty(results.more, "results")}
+              : renderFilteredEmpty(results.more, "result")}
           {visibleRows.length > 0 && (
-            results.more?._tag === "Loading" ? <div className="mt-2"><SearchStatus className="mt-4">Loading more results…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
-              : results.more?._tag === "Checking" || searchBackfilling ? <div className="mt-2"><SearchStatus className="mt-4">Checking more models…</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+            results.more?._tag === "Loading" ? <div className="mt-2"><SearchStatus className="mt-4">{t("Loading more results…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
+              : results.more?._tag === "Checking" || searchBackfilling ? <div className="mt-2"><SearchStatus className="mt-4">{t("Checking more models…")}</SearchStatus><OfferedModelsSkeleton count={2} /></div>
               : results.more?._tag === "Auto"
                 ? (hasActiveFilter
-                    ? <div className="mt-3 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>Check more results</Button></div>
+                    ? <div className="mt-3 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>{t("Check more results")}</Button></div>
                     : <NextPage onReach={results.more.onMore} />)
-              : results.more?._tag === "Manual" ? <div className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>{hasActiveFilter ? "Check more results" : "More results"}</Button></div>
+              : results.more?._tag === "Manual" ? <div className="mt-2 flex justify-center"><Button variant="ghost" size="sm" onClick={results.more.onMore}>{hasActiveFilter ? t("Check more results") : t("More results")}</Button></div>
               : null
           )}
         </> : results.more?._tag === "Loading" || results.more?._tag === "Checking" ? <>
-          <SearchStatus>{searchPickCards ? "Checking Hugging Face models…" : "Checking models…"}</SearchStatus>
+          <SearchStatus>{searchPickCards ? t("Checking Hugging Face models…") : t("Checking models…")}</SearchStatus>
           <OfferedModelsSkeleton count={searchPickCards ? 2 : 3} />
         </> : results.more?._tag === "Manual" ? <div>
           <p className="max-w-lg text-[13px] text-slate-500">
             {searchPickCards
-              ? `No other models in the most downloaded Hugging Face results for “${query.trim()}” run in Magnitude yet.`
-              : `No models in the most downloaded Hugging Face results for “${query.trim()}” run in Magnitude yet. ${runnableSummary(families)}`}
+              ? t("No other models in the most downloaded Hugging Face results for “{query}” run in Magnitude yet.", { query: query.trim() })
+              : `${t("No models in the most downloaded Hugging Face results for “{query}” run in Magnitude yet.", { query: query.trim() })} ${runnableSummary(families)}`}
           </p>
-          <div className="mt-3"><Button variant="outline" size="sm" onClick={results.more.onMore}>Check more results</Button></div>
+          <div className="mt-3"><Button variant="outline" size="sm" onClick={results.more.onMore}>{t("Check more results")}</Button></div>
         </div> : <p className="max-w-lg text-[13px] text-slate-500">
           {searchPickCards
-            ? `No other models on Hugging Face match “${query.trim()}”.`
-            : `No models on Hugging Face that run in Magnitude match “${query.trim()}”. ${runnableSummary(families)}`}
+            ? t("No other models on Hugging Face match “{query}”.", { query: query.trim() })
+            : `${t("No models on Hugging Face that run in Magnitude match “{query}”.", { query: query.trim() })} ${runnableSummary(families)}`}
         </p>}
         {results.unsupported && results.unsupported.length > 0 && (
           <UnsupportedResultsDisclosure items={results.unsupported} />

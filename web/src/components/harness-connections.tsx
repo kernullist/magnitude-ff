@@ -10,7 +10,6 @@ import { CopyCommand } from "./copy-command"
 import { TooltipProvider } from "./ui/tooltip"
 import { HarnessLogo } from "./harness-logo"
 import { t } from "@magnitudedev/client-common"
-import { rich } from "../lib/rich"
 
 
 type Props = {
@@ -39,30 +38,30 @@ export function HarnessConnections({ connections, busy, canConnect, onConnect, o
         <div className="workspace-identity">
           <h3>{name}</h3>
           <span role="status" data-warning={repair || unavailable}>
-            {!installed ? "Not installed" : active ? "Connected" : repair ? "Connection needs repair" : unavailable ? "Status unavailable" : "Installed"}
+            {!installed ? t("Not installed") : active ? t("Connected") : repair ? t("Connection needs repair") : unavailable ? t("Status unavailable") : t("Installed")}
           </span>
         </div>
         <div className="workspace-agent-actions">
           {!installed ? (
             <a href={harnessInstallationUrl(id)} target="_blank" rel="noreferrer">
-              Install <ArrowUpRightIcon size={14} />
+              {t("Install")} <ArrowUpRightIcon size={14} />
             </a>
           ) : <>
-            {!active && <button disabled={busy || !canConnect} onClick={() => onConnect(id)}>{repair ? "Repair connection" : "Connect"}</button>}
-            {(active || (row.managed && !repair)) && <button className="workspace-connect" disabled={busy} onClick={() => onDisconnect(id)}>Disconnect</button>}
+            {!active && <button disabled={busy || !canConnect} onClick={() => onConnect(id)}>{repair ? t("Repair connection") : t("Connect")}</button>}
+            {(active || (row.managed && !repair)) && <button className="workspace-connect" disabled={busy} onClick={() => onDisconnect(id)}>{t("Disconnect")}</button>}
           </>}
         </div>
-        {unavailable && <div className="col-span-full mt-2"><ErrorNotice title="Couldn’t verify this connection" description="The agent’s configuration could not be read or validated. Check it before reconnecting." /></div>}
+        {unavailable && <div className="col-span-full mt-2"><ErrorNotice title={t("Couldn’t verify this connection")} description={t("The agent’s configuration could not be read or validated. Check it before reconnecting.")} /></div>}
         {active && <>
           <div className="workspace-command">
             <HarnessCommand harness={id} name={name} version={row.version} models={models} defaultModel={defaultModel} platform={platform} />
           </div>
           <details className="col-span-full mt-2 text-xs text-slate-500">
-            <summary className="w-fit cursor-pointer">Configuration files</summary>
+            <summary className="w-fit cursor-pointer">{t("Configuration files")}</summary>
             <ul className="my-2 space-y-1">{row.configurationFiles.map(file => <li key={file} className="break-all font-mono">{file}</li>)}</ul>
-            {models.length > 0 && <p>Run this in {platform === "win32" ? "PowerShell" : "your terminal"} from your project folder.</p>}
-            {id === "pi" && Option.isSome(row.plugin) && <a href="https://pi.dev/packages/@magnitudedev/pi-extension" target="_blank" rel="noreferrer">Includes Pi extension ↗</a>}
-            <button className="mt-2 underline" disabled={busy || !canConnect} onClick={() => onConnect(id)}>Refresh connection</button>
+            {models.length > 0 && <p>{platform === "win32" ? t("Run this in PowerShell from your project folder.") : t("Run this in your terminal from your project folder.")}</p>}
+            {id === "pi" && Option.isSome(row.plugin) && <a href="https://pi.dev/packages/@magnitudedev/pi-extension" target="_blank" rel="noreferrer">{t("Includes {extension}", { extension: t("Pi extension") })} ↗</a>}
+            <button className="mt-2 underline" disabled={busy || !canConnect} onClick={() => onConnect(id)}>{t("Refresh connection")}</button>
           </details>
         </>}
       </article>
@@ -71,11 +70,11 @@ export function HarnessConnections({ connections, busy, canConnect, onConnect, o
   return (
     <TooltipProvider><div className="workspace-connections">
       <div className="workspace-sectionhead">
-        <h2>Apps and agents</h2>
+        <h2>{t("Apps and agents")}</h2>
         <label className="workspace-search">
           <MagnifyingGlassIcon size={16} />
           <input
-            placeholder="Search agents"
+            placeholder={t("Search agents")}
             type="search"
             value={query}
             onChange={(e) => filter(e.target.value)}
@@ -85,7 +84,7 @@ export function HarnessConnections({ connections, busy, canConnect, onConnect, o
       <div className="workspace-agents">
         {matches.sort((a,b) => rank(a)-rank(b)).map(entry)}
       </div>
-      {!matches.length && <p>No matching agents</p>}
+      {!matches.length && <p>{t("No matching agents")}</p>}
     </div></TooltipProvider>
   )
 }

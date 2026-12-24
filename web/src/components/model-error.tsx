@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import type { ModelAcquisitionFailure, ModelInstanceFailure, ModelFailure } from "@magnitudedev/sdk"
-import { memoryShortageGeneralTitle, describeMemoryShortage, formatStorageSize, memoryShortageTitle, type LocalModelCommandFailure, t } from "@magnitudedev/client-common"
+import { memoryShortageGeneralTitle, describeMemoryShortage, formatStorageSize, memoryShortageTitle, type LocalModelCommandFailure, serviceText, t } from "@magnitudedev/client-common"
 import { ErrorNotice, type NoticeContent } from "./error-notice"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { WarningCircleIcon } from "@phosphor-icons/react"
@@ -42,9 +42,9 @@ export const downloadNotice = (failure: ModelAcquisitionFailure): NoticeContent 
     case "CorruptDownload": return { title: t("The download couldn’t be verified"), description: t("Try downloading the model again.") }
     case "Internal": return { title: t("The download couldn’t finish"), description: t("Try the download again.") }
     case "HuggingFaceAccessRequired": return failure.access === "SignIn"
-      ? { title: "Sign in to Hugging Face to use this model", description: "This model is gated. Sign in under Settings → General → Hugging Face, then try the download again." }
-      : { title: "Accept this model’s terms on Hugging Face", description: "Accept its terms on the model’s Hugging Face page, then try the download again. Some models also need the author’s approval." }
-    case "SourceAccessRefused": return { title: "This model isn’t available", description: failure.message }
+      ? { title: t("Sign in to Hugging Face to use this model"), description: t("This model is gated. Sign in under Settings → General → Hugging Face, then try the download again.") }
+      : { title: t("Accept this model’s terms on Hugging Face"), description: t("Accept its terms on the model’s Hugging Face page, then try the download again. Some models also need the author’s approval.") }
+    case "SourceAccessRefused": return { title: t("This model isn’t available"), description: serviceText(failure.message) }
   }
 }
 

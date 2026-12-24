@@ -360,7 +360,7 @@ describe("ChatPage startup loading state", () => {
     const fresh = { ...props, chatId: null }
     expect(renderChat({ ...fresh, defaultMode: Result.success("read_only") })).toContain('aria-label="Change permissions: Read only"')
     expect(renderChat({ ...fresh, defaultMode: Result.initial() })).toContain("Loading chat…")
-    expect(renderChat({ ...fresh, defaultMode: Result.fail(new Error("Invalid permissions")) })).toContain('aria-label="Change permissions: Read only"')
+    expect(renderChat({ ...fresh, defaultMode: Result.fail(new Error("Invalid permissions")) })).toContain('aria-label="Change permissions: Chat only"')
     expect(renderChat({ ...props, defaultMode: Result.success("full") })).toContain('aria-label="Change permissions: Read only"')
   })
 

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DependencyLi
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { Cause, Option } from "effect"
 import type { SessionId, StoredFile } from "@magnitudedev/sdk"
-import { useAgentClient, useFileRead } from "@magnitudedev/client-common"
+import { formattingLocale, t, useAgentClient, useFileRead } from "@magnitudedev/client-common"
 import { FileIcon } from "@phosphor-icons/react"
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { ChatMarkdown } from "../chat/markdown"
@@ -39,7 +39,7 @@ export const isTextFile = (name: string) => {
 export const formatSize = (bytes: number) => {
   const units = ["bytes", "KB", "MB", "GB"]
   const exponent = Math.min(units.length - 1, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)))
-  return exponent === 0 ? `${bytes} bytes` : `${(bytes / 1024 ** exponent).toFixed(1)} ${units[exponent]}`
+  return exponent === 0 ? t("{size} bytes", { size: bytes }) : `${(bytes / 1024 ** exponent).toFixed(1)} ${units[exponent]}`
 }
 
 type Loaded<A> = { readonly _tag: "loading" } | { readonly _tag: "done"; readonly value: A } | { readonly _tag: "failed" }
@@ -65,8 +65,8 @@ function FallbackCard({ name, bytes, open }: { name: string; bytes: number; open
     <div className="chat-viewer-fallback">
       <FileIcon aria-hidden="true" className="chat-viewer-fallback-icon" />
       <p className="truncate text-sm font-semibold" title={name}>{name}</p>
-      <p className="text-xs text-slate-500">{formatSize(bytes)} · No preview available</p>
-      {open && <button type="button" className="chat-tool-open" onClick={open}>Open in default app</button>}
+      <p className="text-xs text-slate-500">{t("{size} · No preview available", { size: formatSize(bytes) })}</p>
+      {open && <button type="button" className="chat-tool-open" onClick={open}>{t("Open in default app")}</button>}
     </div>
   )
 }
@@ -103,10 +103,10 @@ function PdfBody({ data }: { data: Uint8Array }) {
       void state.value.task.destroy()
     }
   }, [state])
-  if (state._tag === "failed") return <Note>This PDF could not be opened.</Note>
+  if (state._tag === "failed") return <Note>{t("This PDF could not be opened.")}</Note>
   return (
     <>
-      {state._tag === "loading" && <Note>Loading…</Note>}
+      {state._tag === "loading" && <Note>{t("Loading…")}</Note>}
       <div ref={pages} className="chat-viewer-pdf" />
     </>
   )
@@ -118,7 +118,7 @@ function SheetTable({ rows }: { rows: ReadonlyArray<ReadonlyArray<unknown>> }) {
   const cells = (row: ReadonlyArray<unknown>) => Array.from({ length: columns }, (_, index) => String(row[index] ?? ""))
   return (
     <>
-      {rows.length > MAX_ROWS && <Note>{`Showing the first ${MAX_ROWS.toLocaleString()} rows.`}</Note>}
+      {rows.length > MAX_ROWS && <Note>{t("Showing the first {count} rows.", { count: MAX_ROWS.toLocaleString(formattingLocale()) })}</Note>}
       <div className="chat-viewer-sheet">
         <table>
           <thead>
@@ -140,8 +140,8 @@ function CsvBody({ text }: { text: string }) {
     const { default: Papa } = await import("papaparse")
     return Papa.parse<string[]>(text, { skipEmptyLines: true, preview: MAX_ROWS + 1 }).data
   }, [text])
-  if (state._tag === "loading") return <Note>Loading…</Note>
-  if (state._tag === "failed") return <Note>This file could not be read as CSV.</Note>
+  if (state._tag === "loading") return <Note>{t("Loading…")}</Note>
+  if (state._tag === "failed") return <Note>{t("This file could not be read as CSV.")}</Note>
   return <SheetTable rows={state.value} />
 }
 
@@ -165,7 +165,7 @@ function TextBody({ text, name, view, onOpen, onEdit, editKey, truncated }: {
   if (!view.source && !view.edit && ext === "csv") return <CsvBody text={text} />
   return (
     <>
-      {truncated && <Note>{`Showing the first ${formatSize(MAX_TEXT_BYTES)} of this file.`}</Note>}
+      {truncated && <Note>{t("Showing the first {size} of this file.", { size: formatSize(MAX_TEXT_BYTES) })}</Note>}
       <CodeView name={name} text={text} edit={view.edit && !truncated} editKey={editKey} onEdit={onEdit} />
     </>
   )
@@ -179,7 +179,7 @@ function BinaryBody({ name, base64, mediaType, open, view, onOpen }: { name: str
   if (IMAGE.has(ext) || mediaType?.startsWith("image/")) return <img className="chat-viewer-image" src={`data:${mediaType ?? MIME[ext] ?? "image/png"};base64,${base64}`} alt={name} />
   if (ext === "pdf" || mediaType === "application/pdf") return <PdfBody data={data} />
   const office = OFFICE[ext]
-  if (office) return <Suspense fallback={<Note>Loading…</Note>}><OfficeViewer key={name} kind={office} data={data} name={name} /></Suspense>
+  if (office) return <Suspense fallback={<Note>{t("Loading…")}</Note>}><OfficeViewer key={name} kind={office} data={data} name={name} /></Suspense>
   if (mediaType?.startsWith("text/") || ext === "csv") return <TextBody text={new TextDecoder().decode(data)} name={name} view={view} onOpen={onOpen} />
   return <FallbackCard name={name} bytes={data.length} open={open} />
 }
@@ -198,11 +198,11 @@ function PathBody({ path, view, editText, editKey, onOpen, onEdit }: { path: str
   const binary = IMAGE.has(ext) || BINARY.has(ext)
   const read = useFileRead({ cwd: sessionCwd, path, format: binary ? "base64" : "text", offset: 0, limit: binary ? Option.none() : Option.some(MAX_TEXT_BYTES) })
   const open = () => openPath({ path })
-  if (Result.isInitial(read)) return <Note>Loading…</Note>
+  if (Result.isInitial(read)) return <Note>{t("Loading…")}</Note>
   if (Result.isFailure(read)) {
     const tag = Option.getOrUndefined(Option.map(Cause.failureOption(read.cause), (error) => error._tag))
     if (tag === "PathNotFile") return <FolderBody path={path} onOpen={onOpen} />
-    return <Note>{tag === "FileNotFound" ? "This file no longer exists." : "This file could not be opened."}</Note>
+    return <Note>{tag === "FileNotFound" ? t("This file no longer exists.") : t("This file could not be opened.")}</Note>
   }
   const name = baseName(path)
   if (binary) return <BinaryBody name={name} base64={read.value.content} open={open} view={view} onOpen={onOpen} />
@@ -216,9 +216,9 @@ function PathBody({ path, view, editText, editKey, onOpen, onEdit }: { path: str
 function FolderBody({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
   const client = useAgentClient()
   const listing = useAtomValue(client.Files.ListFiles({ cwd: path, limit: 200 })).result
-  if (Result.isInitial(listing)) return <Note>Loading…</Note>
-  if (Result.isFailure(listing)) return <Note>This folder could not be opened.</Note>
-  if (listing.value.length === 0) return <Note>This folder has no files to show.</Note>
+  if (Result.isInitial(listing)) return <Note>{t("Loading…")}</Note>
+  if (Result.isFailure(listing)) return <Note>{t("This folder could not be opened.")}</Note>
+  if (listing.value.length === 0) return <Note>{t("This folder has no files to show.")}</Note>
   return (
     <ul className="chat-viewer-listing">
       {listing.value.map((entry) => (
@@ -236,8 +236,8 @@ function BlobBody({ sessionId, file, view, onOpen }: { sessionId: SessionId; fil
   const client = useAgentClient()
   const name = storedFileLabel(file)
   const read = useAtomValue(client.Session.ReadBlob({ sessionId, blobId: file.id })).result
-  if (Result.isInitial(read)) return <Note>Loading…</Note>
-  if (Result.isFailure(read)) return <Note>This attachment could not be opened.</Note>
+  if (Result.isInitial(read)) return <Note>{t("Loading…")}</Note>
+  if (Result.isFailure(read)) return <Note>{t("This attachment could not be opened.")}</Note>
   return <BinaryBody name={name} base64={read.value.data} mediaType={read.value.mediaType} view={{ ...view, edit: false }} onOpen={onOpen} />
 }
 

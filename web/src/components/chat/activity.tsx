@@ -2,44 +2,44 @@ import { useRef } from "react"
 import { Atom, Result, useAtomValue } from "@effect-atom/atom-react"
 import { Option, Stream } from "effect"
 import type { LiveState } from "@magnitudedev/sdk"
-import { duration } from "@magnitudedev/client-common"
+import { duration, formattingLocale, t } from "@magnitudedev/client-common"
 
 const tick = Atom.make(Stream.tick("1 second").pipe(Stream.map(() => Date.now())))
-const count = (n: number) => Math.floor(n).toLocaleString()
+const count = (n: number) => Math.floor(n).toLocaleString(formattingLocale())
 const bytes = (n: number) => (n / 1024 ** 3).toFixed(1)
 const percent = (completed: number, total: number) =>
   total > 0 ? Math.min(100, Math.max(0, Math.floor(completed / total * 100))) : undefined
-const phases = {
-  starting: "Working",
-  model_queued: "Waiting for model",
-  preparing_model: "Preparing model",
-  compiling: "Compiling kernels",
-  queued: "Waiting for inference",
-  optimizing: "Optimizing model",
-  initializing: "Loading kernels",
-  loading: "Loading model",
-  finalizing: "Finalizing model",
-  preparing: "Preparing prompt",
-  prefill: "Processing prompt",
-  retrying: "Retrying",
-  compacting: "Compacting conversation",
-}
-const substatuses = {
+const phases = () => ({
+  starting: t("Working"),
+  model_queued: t("Waiting for model"),
+  preparing_model: t("Preparing model"),
+  compiling: t("Compiling kernels"),
+  queued: t("Waiting for inference"),
+  optimizing: t("Optimizing model"),
+  initializing: t("Loading kernels"),
+  loading: t("Loading model"),
+  finalizing: t("Finalizing model"),
+  preparing: t("Preparing prompt"),
+  prefill: t("Processing prompt"),
+  retrying: t("Retrying"),
+  compacting: t("Compacting conversation"),
+})
+const substatuses = () => ({
   starting: "",
-  model_queued: "Awaiting model availability",
-  preparing_model: "Planning device execution",
-  compiling: "Building kernels for this device (one-time, usually under 1 min)",
-  queued: "Awaiting execution",
-  optimizing: "Optimizing kernels for this device",
-  initializing: "Preparing execution graph",
-  loading: "Importing weights",
-  finalizing: "Preparing model for inference",
-  preparing: "Preparing conversation",
+  model_queued: t("Awaiting model availability"),
+  preparing_model: t("Planning device execution"),
+  compiling: t("Building kernels for this device (one-time, usually under 1 min)"),
+  queued: t("Awaiting execution"),
+  optimizing: t("Optimizing kernels for this device"),
+  initializing: t("Preparing execution graph"),
+  loading: t("Importing weights"),
+  finalizing: t("Preparing model for inference"),
+  preparing: t("Preparing conversation"),
   prefill: "",
   retrying: "",
-  compacting: "Summarizing earlier messages to make room",
-}
-type Activity = keyof typeof phases
+  compacting: t("Summarizing earlier messages to make room"),
+})
+type Activity = keyof ReturnType<typeof phases>
 
 /** How long the engine may hold a request before the status says it is still waiting and how to cancel. */
 const LONG_WAIT_MS = 60_000
@@ -98,21 +98,21 @@ export function TurnActivityStatus({ live, now, started }: { live: LiveState; no
   let progress: number | undefined
   let progressText: string | undefined
   if (activity === "retrying") {
-    measures.push(`in ${Math.max(1, Math.ceil((Option.getOrElse(live.retryAt, () => now) - now) / 1000))} s`)
+    measures.push(t("in {seconds} s", { seconds: Math.max(1, Math.ceil((Option.getOrElse(live.retryAt, () => now) - now) / 1000)) }))
   } else if (activity === "optimizing" && load?.kind === "tuning") {
-    measures.push(count(load.measured_configurations) + " tested")
+    measures.push(t("{count} tested", { count: count(load.measured_configurations) }))
   } else if (activity === "loading" && load?.kind === "weights") {
     progress = percent(load.completed_bytes, load.total_bytes)
     if (progress !== undefined) progressText = bytes(load.completed_bytes) + " / " + bytes(load.total_bytes) + " GB"
   } else if ((activity === "prefill" || activity === "compacting") && reported?._tag === "prefill") {
     progress = percent(reported.completedTokens, reported.totalTokens)
-    if (progress !== undefined) progressText = count(reported.completedTokens) + " / " + count(reported.totalTokens) + " tokens"
-    measures.push(count(reported.cachedTokens) + " cached")
+    if (progress !== undefined) progressText = t("{completed} / {total} tokens", { completed: count(reported.completedTokens), total: count(reported.totalTokens) })
+    measures.push(t("{count} cached", { count: count(reported.cachedTokens) }))
   }
-  const phase = phases[activity]
+  const phase = phases()[activity]
   const substatus = activity === "queued" && now - since.current.at > LONG_WAIT_MS
-    ? "Still waiting for the model. Stop cancels this request."
-    : substatuses[activity]
+    ? t("Still waiting for the model. Stop cancels this request.")
+    : substatuses()[activity]
   const elapsed = duration(now - started)
   return <div role="status" aria-label={phase} className="chat-status-line">
     <span className="chat-status-title chat-status-shimmer">{phase}</span>
