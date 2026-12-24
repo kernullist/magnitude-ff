@@ -1,3 +1,4 @@
+import { StarIcon } from "@phosphor-icons/react"
 import { Skeleton } from "../ui/skeleton"
 import { t } from "@magnitudedev/client-common"
 import { LoadingRegion, SkeletonLine } from "../page-skeletons"
@@ -78,14 +79,45 @@ export function OfferedModelsSkeleton({ count = 3, firstOpened = false, footer =
  * the card that says so, then "Recommended for your machine" with its filter and its cards, the first opened with its
  * download. While the service is still starting, only assistive technology hears so; nothing visible is added.
  */
-export function ModelsSkeleton({ startingService = false }: { startingService?: boolean }) {
+export function ModelsSkeleton({ startingService = false, stoppingService = false }: { startingService?: boolean; stoppingService?: boolean }) {
   return <div>
-    {startingService && <span role="status" className="sr-only">{t("Starting Magnitude…")}</span>}
-    <LoadingRegion label={t("Loading your models")}>
+    {stoppingService
+      ? <span role="status" className="sr-only">Stopping Magnitude…</span>
+      : startingService && <span role="status" className="sr-only">Starting Magnitude…</span>}
+    <LoadingRegion label="Loading your models">
       <SkeletonLine className="h-5 text-sm" width="22rem" />
     </LoadingRegion>
     <Section title={t("Recommended for your machine")} className="mt-6" aside={<Skeleton className="h-4 w-48" />}>
       <OfferedModelsSkeleton firstOpened footer />
     </Section>
   </div>
+}
+
+export function PicksLoading() {
+  return (
+      <section aria-label="Magnitude Picks" className="picks-skeleton">
+        <div>
+          <span className="font-heading">
+            <StarIcon weight="fill" aria-hidden="true" />
+            Magnitude Picks
+          </span>
+        </div>
+        <LoadingRegion label="Choosing models for your machine">
+          {[0, 1, 2].map((i) => (
+            <div key={i}>
+              <div>
+                <Skeleton />
+                <span>
+                  <Skeleton />
+                  <Skeleton />
+                </span>
+              </div>
+              <Skeleton />
+              <Skeleton />
+              <Skeleton />
+            </div>
+          ))}
+        </LoadingRegion>
+      </section>
+  )
 }

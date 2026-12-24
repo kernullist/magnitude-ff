@@ -37,11 +37,13 @@ const run = async (client: CliModelsClient, country?: string, json = false) => {
   let stdout = ""
   let stderr = ""
   process.exitCode = 0
-  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { stdout += String(chunk); return true })
-  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => { stderr += String(chunk); return true })
+  const out = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { stdout += String(chunk); return true })
+  const err = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => { stderr += String(chunk); return true })
   await Effect.runPromise(setupModel(country, { json }, "1 millis").pipe(
     Effect.provideService(CliModelsConnection, { connect: Effect.succeed(client) })))
-  vi.restoreAllMocks()
+  // Only these: restoring every mock also forgets what the service was asked.
+  out.mockRestore()
+  err.mockRestore()
   const exitCode = process.exitCode
   process.exitCode = 0
   return { stdout, stderr, exitCode }

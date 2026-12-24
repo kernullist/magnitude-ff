@@ -6,6 +6,70 @@ use seismic_compiler::errors::{ExecutionError, InvocationError};
 use seismic_lang::registry::BackendName;
 use std::fmt;
 
+/// Maximum concurrent program-formation workers safe for `backend` given
+/// `host_threads` and live OS-managed host RAM availability
+/// (`os_available_bytes`).
+///
+/// Vulkan (`glslang` + `spirv-tools` + driver LLPC LLVM pipeline compilation)
+/// and CUDA (`nvrtc` / `ptxas`) hold substantial host RAM per concurrent
+/// compile thread. On high-core-count machines with tight OS-visible RAM (such
+/// as asymmetric BIOS-split Windows APUs with 32 threads and 32 GiB OS RAM),
+/// running all `host_threads` compilers simultaneously exhausts OS RAM and
+/// aborts the process. Reserving `min(os_available / 4, 4 GiB)` for the OS and
+/// sizing each concurrent compiler at 2 GiB (Vulkan) or 1 GiB (CUDA) prevents
+/// host OOM while preserving full parallelism when OS RAM is ample.
+pub fn formation_worker_count(
+    host_threads: usize,
+    os_available_bytes: u64,
+    backend: BackendName,
+) -> usize {
+    let host_threads = host_threads.max(1);
+    let per_worker = match backend {
+        BackendName::Vulkan => 2 << 30,
+        BackendName::Cuda => 1 << 30,
+        BackendName::Metal | BackendName::Cpu => return host_threads,
+    };
+    let os_reserve = (os_available_bytes / 4).min(4 << 30);
+    let usable = os_available_bytes.saturating_sub(os_reserve);
+    let affordable = usize::try_from(usable / per_worker).unwrap_or(usize::MAX);
+    affordable.clamp(1, host_threads)
+}
+
+#[cfg(test)]
+mod formation_worker_tests {
+    use super::*;
+
+    /// Issue #568: high-core-count machines with tight OS-visible RAM (e.g.
+    /// 32-thread Strix Halo with 96 GiB BIOS VRAM and 32 GiB Windows OS RAM)
+    /// must bound concurrent Vulkan/CUDA shader compilers by live OS RAM while
+    /// keeping full parallelism when OS RAM is ample and leaving Metal/CPU
+    /// unchanged.
+    #[test]
+    fn formation_worker_count_bounds_vulkan_and_cuda_by_os_ram() {
+        const GIB: u64 = 1 << 30;
+        // 32-thread Strix Halo 96/32 with 20 GiB free OS RAM:
+        // reserve 4 GiB -> 16 GiB usable -> 8 Vulkan compilers, 16 CUDA compilers.
+        assert_eq!(formation_worker_count(32, 20 * GIB, BackendName::Vulkan), 8);
+        assert_eq!(formation_worker_count(32, 20 * GIB, BackendName::Cuda), 16);
+
+        // Tight 8 GiB free OS RAM: reserve 2 GiB -> 6 GiB usable -> 3 Vulkan, 6 CUDA.
+        assert_eq!(formation_worker_count(32, 8 * GIB, BackendName::Vulkan), 3);
+        assert_eq!(formation_worker_count(32, 8 * GIB, BackendName::Cuda), 6);
+
+        // Critical 2 GiB free OS RAM: floors at 1.
+        assert_eq!(formation_worker_count(32, 2 * GIB, BackendName::Vulkan), 1);
+        assert_eq!(formation_worker_count(32, 2 * GIB, BackendName::Cuda), 1);
+
+        // Ample 96 GiB free OS RAM: full 32 threads preserved.
+        assert_eq!(formation_worker_count(32, 96 * GIB, BackendName::Vulkan), 32);
+        assert_eq!(formation_worker_count(32, 96 * GIB, BackendName::Cuda), 32);
+
+        // Metal and CPU are unaffected by the Vulkan/CUDA compiler cap.
+        assert_eq!(formation_worker_count(32, 8 * GIB, BackendName::Metal), 32);
+        assert_eq!(formation_worker_count(32, 8 * GIB, BackendName::Cpu), 32);
+    }
+}
+
 /// A stable, immutable host mapping lent to a device. The owner is retained
 /// by backend storage through every submission that reads the mapping.
 #[derive(Clone)]
@@ -1283,10 +1347,36 @@ pub mod device {
         pub fn staff(&self, workers: Option<Arc<seismic_native_target::workers::Workers>>) {
             self.programs.staff(workers);
         }
+        /// Create a formation worker pool sized for this device's backend and
+        /// live OS-managed host RAM supply ([`formation_worker_count`]),
+        /// preventing high-core-count machines with tight OS-visible RAM (e.g.
+        /// asymmetric BIOS-split Windows APUs with 32 threads and 32 GiB OS
+        /// RAM) from running dozens of Vulkan/CUDA shader compilers
+        /// simultaneously into host OOM.
+        pub fn formation_workers(&self) -> Arc<seismic_native_target::workers::Workers> {
+            let host_threads = seismic_threads::share().get();
+            let sample = self.host_sample();
+            let clean = i64::try_from(sample.supply.clean_cache).unwrap_or(i64::MAX);
+            let os_available = u64::try_from(sample.supply.free_beyond_target.saturating_add(clean).max(0))
+                .unwrap_or(0);
+            let total = super::formation_worker_count(host_threads, os_available, self.info().backend());
+            let width = if total < host_threads {
+                total.saturating_sub(1).max(1)
+            } else {
+                host_threads
+            };
+            Arc::new(seismic_native_target::workers::Workers::new(width))
+        }
         /// Drop cached program-store lookup entries held by this device's
         /// program formers once load-time formation has completed.
         pub fn release_formation_cache(&self) {
             self.programs.release_formation_cache();
+        }
+        /// Clear accumulated toolchain compile-time observations so optional
+        /// tuning search is not biased by parallel-contended mandatory census
+        /// shader compiles.
+        pub fn reset_compile_pricing(&self) {
+            self.programs.reset_compile_pricing();
         }
         /// Whether this device forms Metal tensor operations: what its
         /// executor reports ([`seismic_topology::Executor::forms_tensor_operations`]),
@@ -3461,6 +3551,63 @@ pub mod tensor {
         /// violation: it panics rather than wait.
         pub(crate) fn write_idle(&self, bytes: &[u8]) -> Result<(), TensorError> {
             self.write_whole(bytes, true)
+        }
+
+        /// Write a canonical, contiguous tensor's bytes directly into its
+        /// host-addressed upload buffer (or a fallback staging buffer if the
+        /// storage has no host address), waiting for device work unless `idle`
+        /// holds none can be in flight.
+        pub(crate) fn write_with(
+            &self,
+            idle: bool,
+            expected_bytes: usize,
+            fill: impl FnOnce(&mut [u8]),
+        ) -> Result<(), TensorError> {
+            match &self.backing {
+                TensorBacking::Slabs { .. } => {
+                    return Err(TensorError::SlabLayout(
+                        "a direct upload requires one contiguous allocation".into(),
+                    ));
+                }
+                TensorBacking::Plain { .. } | TensorBacking::Upload { .. } => {}
+            }
+            if self.is_read_only() {
+                return Err(TensorError::HostRegion("mapped tensor is read-only".into()));
+            }
+            let canonical = crate::layout::canonical(self.representation, &self.extents)?;
+            let actual = u64::try_from(expected_bytes).unwrap_or(u64::MAX);
+            if actual != canonical.byte_len {
+                return Err(TensorError::HostByteLength {
+                    expected: canonical.byte_len,
+                    actual,
+                });
+            }
+            if self.strides != canonical.strides || self.byte_len != canonical.byte_len {
+                return Err(TensorError::HostRegion(
+                    "a direct upload requires a canonical contiguous tensor".into(),
+                ));
+            }
+            self.wait_adopted()?;
+            let _guard = match idle {
+                true => self
+                    .allocation
+                    .try_acquire(true)
+                    .expect("storage written as idle is used by no device work in flight"),
+                false => self.allocation.acquire(true)?,
+            };
+            if let Some(base) = self.host_address() {
+                let dst = unsafe { std::slice::from_raw_parts_mut(base.as_ptr(), expected_bytes) };
+                fill(dst);
+                // Drain per-core x86 write-combining buffers (`Contract::Upload`
+                // or mapped unified/ReBAR storage) before another thread submits
+                // device work reading this range.
+                std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
+                return Ok(());
+            }
+            let mut staging = vec![0u8; expected_bytes];
+            fill(&mut staging);
+            self.allocation.storage().write(self.byte_offset, &staging)?;
+            Ok(())
         }
 
         /// Write `bytes` into an unslabbed view, waiting for every device use

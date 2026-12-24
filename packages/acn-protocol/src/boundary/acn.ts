@@ -1,24 +1,28 @@
 import { rpcGroup } from "../rpc-tree"
 import { Connection } from "./connection"
 import { Models } from "./models"
+import { Files } from "./files"
 import { Changes } from "./changes"
 import { Configuration } from "./configuration"
 import { Connections } from "./connections"
 import { Application } from "./application"
 import { HuggingFace } from "./hugging-face"
-import { Chat } from "./chat"
 import { Computer } from "./computer"
+import { Session } from "./session"
+import { Skills } from "./skills"
 
 export const MagnitudeRpcs = {
-  chat: Chat,
+  session: Session,
   connection: Connection,
   models: Models,
+  files: Files,
   changes: Changes,
   configuration: Configuration,
   connections: Connections,
   application: Application,
   huggingFace: HuggingFace,
   computer: Computer,
+  skills: Skills,
 }
 export const AcnRpcGroup = rpcGroup(MagnitudeRpcs)
 
@@ -27,9 +31,20 @@ export const AcnRpcGroup = rpcGroup(MagnitudeRpcs)
  * Every other RPC in `AcnRpcGroup` is loopback-only by construction.
  */
 export const RemoteMagnitudeRpcs = {
-  chat: Chat,
+  session: Session,
   connection: Connection,
   models: Models,
+  files: {
+    listFiles: Files.listFiles,
+    readFile: Files.readFile,
+    listDirectory: Files.listDirectory,
+    writeFile: Files.writeFile,
+    checkFileExists: Files.checkFileExists,
+    watchFile: Files.watchFile,
+    resolvePath: Files.resolvePath,
+    searchMentions: Files.searchMentions,
+    searchDirectories: Files.searchDirectories,
+  },
   changes: Changes,
   configuration: {
     getModelStorage: Configuration.getModelStorage,
@@ -39,6 +54,8 @@ export const RemoteMagnitudeRpcs = {
     browseDirectories: Configuration.browseDirectories,
     getNetworkAccess: Configuration.getNetworkAccess,
     getServerMachine: Configuration.getServerMachine,
+    getDefaultChatMode: Configuration.getDefaultChatMode,
+    setDefaultChatMode: Configuration.setDefaultChatMode,
     getOnboarding: Configuration.getOnboarding,
     completeOnboarding: Configuration.completeOnboarding,
   },
@@ -57,5 +74,6 @@ export const RemoteMagnitudeRpcs = {
     cancelHuggingFaceSignIn: HuggingFace.cancelHuggingFaceSignIn,
     signOutOfHuggingFace: HuggingFace.signOutOfHuggingFace,
   },
+  skills: Skills,
 }
 export const RemoteAcnRpcGroup = rpcGroup(RemoteMagnitudeRpcs)

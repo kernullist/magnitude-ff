@@ -96,6 +96,10 @@ export default defineConfig({
   },
   renderer: {
     root: ".",
+    // Workers are modules: the code view's highlighter and the Office viewers' engines split into chunks.
+    worker: {
+      format: "es",
+    },
     build: {
       rollupOptions: {
         input: {
@@ -143,6 +147,14 @@ export default defineConfig({
         "!**/fixtures/**",
       ],
       exclude: [
+        "@betteroffice/docx",
+        "@betteroffice/docx-react",
+        "@betteroffice/xlsx",
+        "@betteroffice/xlsx-react",
+        "@betteroffice/pptx",
+        "@betteroffice/pptx-react",
+        "@betteroffice/fonts",
+        "@betteroffice/fonts-cjk",
         "@magnitudedev/sdk",
           "@magnitudedev/sdk/desktop-host",
           "@magnitudedev/daemon-management",

@@ -7,6 +7,7 @@
 // follow its erase logits b, and each value head's convolved v takes
 // sigmoid(b + e) / sigmoid(b) (`write_ratio` in recurrent.seismic).
 #define RECURRENT_DECAYS RECURRENT_W
+#define RECURRENT_STATIC_DECAYS SEISMIC_STATIC_W
 #define RECURRENT_GATE_FIRST 0u
 #if SEISMIC_STATIC_BV != SEISMIC_STATIC_NV
 #define RECURRENT_WRITES 1

@@ -56,6 +56,7 @@ mod error;
 mod execution_path;
 mod experts;
 pub use experts::{
+    abort_for_process_exit,
     GroupLend as ExpertGroupLend, ExpertCosts, GroupCost as PromptGroupCost, GroupLayer as PromptGroupLayer, LayerTimeline as PromptLayerTimeline, Span as PromptSpan, StepTimeline as PromptStepTimeline, LayerCost as ExpertLayerCost, LayerExperts,
     RecordedRoutes, RoutedStep, SITE_TERM_NAMES, SiteServed, StepCost as ExpertStepCost, STEP_TRACE as EXPERT_STEP_TRACE, LayerCurve, MissCurve, RoutedRead,
 };
@@ -190,7 +191,7 @@ pub use planning::{
     DraftProgramPlan, DrafterProgramPlan, DraftWidths,
     BankForm, ChargedDraft, EmbeddingBinding, ExecutionPlan, ExecutionPlanDraft, ExecutionPlanner, FeaturesBinding, FloorForms, HeldForm, HeldBound, HeldCharge, Placed, Unplaced, WeightBound,
     FeedForwardProgramSlot, FlightDepth, GraphSlots, HeadBinding, HeadProgramPlan, HostProcessBytes,
-    CandidatePool, CandidatesBinding, HostTablePlan, ImportProgramSlot, IndexerBinding,
+    CandidatePool, CandidatesBinding, HostTablePlan, ImportPlan, ImportProgramSlot, IndexerBinding,
     LowRankQueryBinding, PickedBinding,
     PooledBinding, MAX_DRAFT_PROPOSALS, MAX_IMAGE_CELLS, MarkovBinding,
     MixerProgramSlot, ModelLoadPlan, NGramBinding, NGramGateForm, NGramTaps, NoBank, MemoryBudget, MeshBudget, PlanForm, StoreBudget, WholeFit, NativeGraphCharge, ParallelBinding,

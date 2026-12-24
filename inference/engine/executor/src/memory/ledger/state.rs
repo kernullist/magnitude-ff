@@ -712,7 +712,7 @@ impl State {
         )
     }
 
-    fn bank_value_for(&self, other: CacheKind) -> Option<Value> {
+    pub(super) fn bank_value_for(&self, other: CacheKind) -> Option<Value> {
         // Prefer the victim-specific marginal value of the bank's growth into
         // `other`'s actual releasable bytes over the average value of its
         // already-held hot slots.
@@ -728,6 +728,29 @@ impl State {
                 .map(|entry| entry.value)
                 .max()
         })
+    }
+
+    /// Effective per-byte eviction-defense [`Value`] for `CacheKind::Bank`
+    /// when ordering cache eviction candidates against other caches
+    /// (`plan_relief_excluding`, `reclaim_candidates`, `give_unbacked`).
+    pub(super) fn bank_eviction_value(&self, entry_value: Value) -> Value {
+        match self.bank_marginal_prefix {
+            Some(floor) => entry_value.max(floor),
+            None => entry_value,
+        }
+    }
+
+    /// Total `CacheKind::Prefix` bytes currently held inside state pool `key`.
+    pub(super) fn prefix_in_pool(&self, key: PoolKey) -> u64 {
+        self.held
+            .iter()
+            .filter(|(&id, entry)| {
+                entry.bytes > 0
+                    && entry.holding == Holding::Cache(CacheKind::Prefix)
+                    && self.entry_pool_key(id, entry.holding) == Some(key)
+            })
+            .map(|(_, entry)| entry.bytes)
+            .sum()
     }
 
     /// Whether a single cache entry of `kind` with per-byte [`Value`] `value`

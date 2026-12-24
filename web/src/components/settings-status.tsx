@@ -52,14 +52,17 @@ export function SettingsStatus({ observation }: { observation: ServiceObservatio
     : residency?._tag === "Stopping" ? t("Stopping model") : null
   const fraction = residency?._tag === "Loading" && isMeasuredModelLoadStage(residency.stage) ? residency.fraction : null
   const indicator = serviceIndicator({ ready, unavailable, modelActive: active !== undefined })
-  const serviceLabel = ready ? t("Magnitude service running") : unavailable ? t("Magnitude service unavailable")
-    : service?._tag === "Reconnecting" ? t("Reconnecting to Magnitude") : t("Magnitude service starting")
+  const serviceStopping = service?._tag === "Stopping"
+  const serviceLabel = ready ? "Magnitude service running" : unavailable ? "Magnitude service unavailable"
+    : serviceStopping ? "Magnitude service stopping"
+    : service?._tag === "Reconnecting" ? "Reconnecting to Magnitude" : "Magnitude service starting"
   const title = active ? formatLocalModelDisplayName(active.model)
-    : unavailable ? t("Magnitude is unavailable")
-    : service?._tag === "Reconnecting" ? t("Reconnecting to Magnitude")
-    : !ready ? t("Starting Magnitude")
-    : Result.isFailure(models) ? t("Model status unavailable")
-    : t("No model loaded")
+    : unavailable ? "Magnitude is unavailable"
+    : serviceStopping ? "Stopping Magnitude"
+    : service?._tag === "Reconnecting" ? "Reconnecting to Magnitude"
+    : !ready ? "Starting Magnitude"
+    : Result.isFailure(models) ? "Model status unavailable"
+    : "No model loaded"
   const resident = residency === undefined ? Option.none() : residentModelAllocation(residency)
   const allocation: Option.Option<ModelInstanceAllocation> | null = !ready || !Result.isSuccess(models) ? null
     : Option.isSome(resident) || residency === undefined ? resident : null

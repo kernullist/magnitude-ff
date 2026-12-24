@@ -838,7 +838,7 @@ impl DraftDefinition {
                             ));
                         }
                     }
-                    HyperConnectionMixing::LowRankGated { .. } => {
+                    HyperConnectionMixing::LowRankGated { .. } | HyperConnectionMixing::Static => {
                         return Err(DefinitionError::new(
                             "draft hyper-connections admit Sinkhorn mixing only",
                         ));

@@ -43,6 +43,33 @@ pub(crate) fn scarcity_threshold(reclaim_band: u64, unit: u64, others_step: u64)
     reclaim_band.saturating_add(unit).saturating_add(others_step)
 }
 
+/// Operating headroom withheld when a streamable MoE falls back from an
+/// elastic `WholeForm::Bank` (which has tens of GBs of shrinkable expert-bank
+/// cache) to inelastic `WholeForm::Resident` (`dev_bank_cache = 0`, zero
+/// shrink capacity).
+///
+/// Without this cushion, a streamable MoE that misses `WholeForm::Bank` by a
+/// few hundred MiB can lock into `WholeForm::Resident` with <1% free margin
+/// and immediately hit `FloorShort` on Request 1 at the first OS RAM jitter
+/// or `dev_guarantee` rise, instead of choosing elastic `PlanForm::Streamed`
+/// (which holds ~95%+ of experts with full `FloorShort` immunity).
+///
+/// Scales continuously and monotonically with store `capacity` (`capacity / 24`,
+/// clamped to `[512 MiB, 2 GiB]` on real `>= 4 GiB` stores), floored at
+/// `2 * reclaim_band` so OS active reclaim jitter never crosses into committed
+/// memory, and bounded by `capacity / 16` so headroom never consumes an
+/// excessive fraction of smaller stores.
+pub(crate) fn streamable_resident_cushion(capacity: u64, reclaim_band: u64) -> u64 {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let scaled = if capacity >= 4 * GIB {
+        (capacity / 24).clamp(512 * MIB, 2 * GIB)
+    } else {
+        0
+    };
+    scaled.max(reclaim_band.saturating_mul(2)).min(capacity / 16)
+}
+
 /// Bounded elastic-bank VRAM headroom kept free on non-WDDM discrete CUDA
 /// devices (`DiscreteCacheReservePolicy::Fixed`).
 ///
@@ -126,14 +153,15 @@ pub(crate) fn discrete_device_safe_occupancy(
 /// excludes other processes' allocations (`others`), so subtracting Linux TTM's
 /// `external_used`-amplified 3 GiB spill ramp double-counts WDDM's ~2.1 GB
 /// desktop haircut and caps a 16 GB desktop GPU at ~10.94 GiB. Keeping a
-/// bounded VidMm residency/page-table/submission margin of
-/// `(process_budget / 16).clamp(512 MiB, 1024 MiB).min(process_budget)` below
-/// `process_budget` is continuous and strictly monotone in
-/// `process_budget`, protects 8 GiB WDDM laptop GPUs with 512 MiB headroom,
-/// and lets 16–32 GiB WDDM desktop GPUs hold ~13.8–30 GiB without thrashing.
+/// bounded VidMm residency/page-table/module-code margin of
+/// `(1024 MiB).min(process_budget / 4)` below `process_budget` is continuous
+/// and strictly monotone in `process_budget`, keeps 1 GiB of local VidMm
+/// headroom on 6–32 GiB WDDM GPUs (preventing WDDM VidMm from paging out CUDA
+/// module code/lookup tables during streamed-MoE `StateStore` growth on 8 GiB
+/// cards), and scales down proportionally on <=4 GiB adapters.
 pub(crate) fn wddm_local_cache_reserve(process_budget: u64) -> u64 {
     const MIB: u64 = 1 << 20;
-    (process_budget / 16).clamp(512 * MIB, 1024 * MIB).min(process_budget)
+    (1024 * MIB).min(process_budget / 4)
 }
 
 /// Single-owner elastic VRAM cache reserve policy for discrete device stores
@@ -243,7 +271,6 @@ pub(crate) fn parse_linux_uma_reserve(
 /// Scales at `total / 32` clamped to `[512 MiB, 2 GiB]` (capped at `total / 4`
 /// for small synthetic test stores), keeping `cache_reserve > 0` so Windows
 /// UMA participates in `Estimate::is_unwired_unified_host()`.
-#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
 pub(crate) fn windows_uma_bank_reserve(total: u64) -> u64 {
     const MIN: u64 = 512 << 20;
     const MAX: u64 = 2 << 30;

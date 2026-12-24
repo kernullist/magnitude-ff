@@ -15,10 +15,14 @@ use magnitude_family_inkling2::Inkling2Family;
 use magnitude_family_lfm2::Lfm2Family;
 use magnitude_family_llama::LlamaFamily;
 use magnitude_family_muse_glimmer::MuseGlimmerFamily;
+use magnitude_family_nemochonk::NemochonkFamily;
 use magnitude_family_nemotron_h::NemotronHFamily;
 use magnitude_family_qwen35::Qwen35Family;
 use magnitude_family_qwen4exp::Qwen4ExpFamily;
 use magnitude_family_raon1::Raon1Family;
+
+pub use magnitude_family_nemochonk::FAMILY_ID as NEMOCHONK_ARCHITECTURE;
+pub use magnitude_family_nemochonk::MISTRAL5_ARCH as MISTRAL5_ARCHITECTURE;
 
 /// Every target family. Each architecture is claimed by exactly one of them
 /// (`magnitude_engine::families::recognize` refuses any other outcome).
@@ -35,4 +39,5 @@ pub static FAMILIES: &[&dyn ModelFamily] = &[
     &Inkling2Family,
     &ErgoFamily,
     &Raon1Family,
+    &NemochonkFamily,
 ];

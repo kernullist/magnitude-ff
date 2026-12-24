@@ -1,11 +1,14 @@
 export { Changes } from "./changes"
+export { Session } from "./session"
 export { Configuration } from "./configuration"
 export { Connection } from "./connection"
 export { Connections } from "./connections"
 export { Application } from "./application"
+export { Files } from "./files"
 export { HuggingFace } from "./hugging-face"
 export { Models } from "./models"
 export { Computer } from "./computer"
+export { Skills } from "./skills"
 export {
   MagnitudeRpcs,
   AcnRpcGroup,
@@ -20,4 +23,4 @@ export {
   type TreeClient,
 } from "../rpc-tree"
 
-export * from "./chat"
+export * from "./session"

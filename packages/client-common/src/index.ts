@@ -34,11 +34,14 @@ export * from './local-models/drafter-presentation'
 export * from './local-models/catalog-components'
 export * from './local-models/removal'
 export * from './local-models/starting-choices'
+export * from './local-models/ordering'
 export * from './local-models/candidate-versions'
 export * from './local-models/service'
+export * from './files/service'
 
 // Hooks
 export * from './hooks/use-local-inference-state'
+export * from './hooks/use-file-read'
 
 // Application
 export * from "./application/session"
@@ -48,6 +51,8 @@ export * from "./application/service-client"
 export * from "./application/router"
 export { hostlessApplication } from "./state/client-services"
 
-export * from "./chat/draft"
-export * from "./chat/models"
-export * from "./chat/model-defaults"
+export * from "./session/draft"
+export * from "./session/models"
+export * from "./session/model-defaults"
+export * from "./session/watch"
+export * from "./session/presentation"

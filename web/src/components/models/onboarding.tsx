@@ -94,7 +94,6 @@ export interface OnboardingProps {
   readonly reopened?: boolean
   readonly onDownload: (model: OfferedModel, quant: QuantView) => void
   readonly onUse: (quant: QuantView) => void
-  readonly onUseExisting?: () => void
   readonly onExploreHuggingFace?: () => void
   readonly onFinish: () => void
 }
@@ -115,7 +114,6 @@ export function OnboardingSurface({
   reopened = false,
   onDownload,
   onUse,
-  onUseExisting,
   onExploreHuggingFace,
   onFinish,
   bodyRef,
@@ -159,7 +157,7 @@ export function OnboardingSurface({
           {existingCount > 0 && (
             <button
               type="button"
-              onClick={onUseExisting ?? onFinish}
+              onClick={onFinish}
               className="group inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-500 transition-colors hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-400 dark:hover:text-blue-400"
             >
               <FolderOpenIcon aria-hidden="true" className="size-3.5 text-slate-400 transition-colors group-hover:text-blue-600 dark:group-hover:text-blue-400" />

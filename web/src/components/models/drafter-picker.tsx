@@ -96,7 +96,7 @@ function CandidateRow({ candidate, checked, recommended, onSelect }: { candidate
     <Radio checked={checked} />
     <span className="min-w-0 flex-1">
       <span className={cn("flex items-center gap-2 font-medium", !usable && "text-slate-500")}>
-        <LightningIcon weight="fill" className={cn("size-3.5 shrink-0", usable ? "text-amber-500" : "text-slate-400")} />
+        <LightningIcon weight="fill" className={cn("size-3.5 shrink-0", usable ? "text-orange-500" : "text-slate-400")} />
         <span className="truncate">{methodOf(candidate)}</span>
         {recommended && <Badge tone="blue">{t("Recommended")}</Badge>}
         {candidate.onThisComputer && candidate.reference._tag !== "Embedded" && <Badge>{t("Downloaded")}</Badge>}
@@ -173,8 +173,8 @@ export function DrafterSection({ target, selection, onSelect }: { target: Drafte
     <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
       title={t("A drafter is a small model that drafts tokens ahead to speed up replies.")}
       className="group inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
-      <LightningIcon weight="fill" className={cn("size-3.5", Option.isNone(chosen) ? "text-slate-400" : "text-amber-500")} />
-      <span>{Option.isSome(chosen) ? rich("Using {drafter}", { drafter: name }) : name}</span>
+      <LightningIcon weight="fill" className={cn("size-3.5", Option.isNone(chosen) ? "text-slate-400" : "text-orange-500")} />
+      <span>{Option.isSome(chosen) && "Using "}<span className="font-medium text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 group-hover:text-blue-700 group-hover:decoration-blue-700 dark:text-slate-200 dark:decoration-slate-600 dark:group-hover:text-blue-400">{Option.match(chosen, { onNone: () => "No drafter", onSome: drafterTitle })}</span></span>
       {download > 0 && <span className="text-slate-500">· {formatStorageSize(download)}</span>}
       <CaretDownIcon className={cn("size-3 text-slate-400 transition-transform group-hover:text-slate-600", open && "rotate-180")} />
     </button>

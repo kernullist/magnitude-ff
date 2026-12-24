@@ -4,6 +4,13 @@ $parseErrors = $null
 $tokens = $null
 $tree = [Management.Automation.Language.Parser]::ParseFile($Installer, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
+# Match `irm ... | iex` / `[scriptblock]::Create((irm ...))`: UTF8.GetString preserves a leading BOM,
+# which must NOT be present or PowerShell throws `Unexpected attribute 'CmdletBinding'`.
+$rawBytes = [IO.File]::ReadAllBytes($Installer)
+if ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF) {
+  throw 'install.ps1 must not start with a UTF-8 BOM.'
+}
+[void][scriptblock]::Create([Text.Encoding]::UTF8.GetString($rawBytes))
 $source = [IO.File]::ReadAllText($Installer)
 $start = $source.IndexOf('# Keep status off the success stream.')
 $end = $source.IndexOf('function Assert-Publisher', $start)
@@ -17,8 +24,16 @@ foreach ($name in 'Get-DesktopInstallDirectory', 'Install-MagnitudeCli', 'Instal
   Invoke-Expression $function.Extent.Text
 }
 & {
-  $script:FixtureInstall = $env:SystemDrive + '\Apps\Custom Magnitude'
-  $script:FixtureLocation = $script:FixtureInstall + '\'
+  $isWindowsHost = $env:OS -eq 'Windows_NT'
+  $drive = if ($env:SystemDrive) { $env:SystemDrive } else { 'C:' }
+  $script:FixtureLocation = $drive + '\Apps\Custom Magnitude\'
+  # [IO.Path]::GetFullPath treats drive-letter paths as relative on POSIX pwsh hosts.
+  $script:FixtureInstall = if ($isWindowsHost) {
+    $drive + '\Apps\Custom Magnitude'
+  } else {
+    [IO.Path]::GetFullPath($script:FixtureLocation).TrimEnd('\', '/')
+  }
+  $script:FixtureExecutable = Join-Path $script:FixtureInstall 'Magnitude.exe'
   function Get-ItemProperty {
     param($LiteralPath, $ErrorAction)
     if ($LiteralPath -notlike '*\Uninstall\MagnitudeDesktop') { throw "Unexpected registry key: $LiteralPath" }
@@ -26,7 +41,7 @@ foreach ($name in 'Get-DesktopInstallDirectory', 'Install-MagnitudeCli', 'Instal
   }
   function Test-Path {
     param($LiteralPath, $PathType)
-    if ($LiteralPath -ne ($script:FixtureInstall + '\Magnitude.exe') -or $PathType -ne 'Leaf') {
+    if ($LiteralPath -ne $script:FixtureExecutable -or $PathType -ne 'Leaf') {
       throw "CLI conflict check did not use the registered desktop executable: $LiteralPath"
     }
     return $true

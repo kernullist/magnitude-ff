@@ -985,8 +985,23 @@ impl Residency {
         if self.core.directory.all_groups_whole() {
             return self.learn_told();
         }
-        let raw = self.prefetch.read_rings_raw(&self.core);
-        let told = self.learn_told();
+        let drain_blocked = shared.resizing.is_pending() || shared.traffic_held();
+        let (raw, told) = if drain_blocked {
+            (Vec::new(), false)
+        } else {
+            let raw = self.prefetch.read_rings_raw(&self.core, shared);
+            let told = self.learn_told();
+            // If a resize or traffic hold arrived mid-drain, `learn_told()` may
+            // have exited early before draining `Told::Began` for steps in
+            // `raw`. Discard `raw` without advancing `seen` so those rings are
+            // re-read cleanly once `learn_told()` finishes draining.
+            let raw = if shared.resizing.is_pending() || shared.traffic_held() {
+                Vec::new()
+            } else {
+                raw
+            };
+            (raw, told)
+        };
         let read = self.prefetch.resolve_rings(&self.core, &mut self.ledger, shared, raw, told);
         if let Some(latest) = read.latest {
             if latest > self.prefetch.reached() {
@@ -1723,6 +1738,8 @@ mod tests {
                 resident: PassLine { weights: ns(15_000), row: ns(1_000) },
                 moves: Moves::NONE,
                 baseline_dma: None,
+                baseline_resident: None,
+                baseline_contended_dma: None,
                 contended_link: None,
             },
             host: HostLines {
@@ -1763,6 +1780,8 @@ mod tests {
                 resident: PassLine { weights: ns(2_000), row: ns(1_000) },
                 moves: Moves::NONE,
                 baseline_dma: None,
+                baseline_resident: None,
+                baseline_contended_dma: None,
                 contended_link: None,
             },
             host: HostLines {
@@ -1836,6 +1855,8 @@ mod tests {
                 resident: PassLine { weights: ns(40_000), row: ns(1_000) },
                 moves: Moves::NONE,
                 baseline_dma: None,
+                baseline_resident: None,
+                baseline_contended_dma: None,
                 contended_link: None,
             },
             host: HostLines {
@@ -1920,6 +1941,8 @@ mod tests {
                 resident: PassLine { weights: ns(5_000), row: ns(100) },
                 moves: Moves::NONE,
                 baseline_dma: None,
+                baseline_resident: None,
+                baseline_contended_dma: None,
                 contended_link: None,
             },
             host: HostLines {

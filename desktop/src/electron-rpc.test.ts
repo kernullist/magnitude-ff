@@ -27,7 +27,11 @@ describe("renderer-scoped Electron RPC", () => {
       yield* protocol.run((id, message) => Queue.offer(requests, [id, message]).pipe(Effect.asVoid)).pipe(Effect.forkScoped)
       send(session1)
       const [first] = yield* Queue.take(requests)
-      contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true })
+      contents.emit("did-navigate-in-page")
+      // The desktop blocks renderer-initiated navigation, including a dev server reload.
+      contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false })
+      send(session1)
+      expect((yield* Queue.take(requests))[0]).toBe(first)
       expect([...(yield* protocol.clientIds)]).toEqual([first])
       contents.emit("render-process-gone")
       expect(yield* protocol.disconnects.take).toBe(first)
