@@ -1,4 +1,4 @@
-import { type ChatMessage, generateAttachmentId, KOREAN_REPLY_RULE } from "@magnitudedev/acn-protocol"
+import { type ChatMessage, generateAttachmentId, KOREAN_REPLY_RULE, KOREAN_REPLY_RULES } from "@magnitudedev/acn-protocol"
 import type { StoredChatAttachment } from "@magnitudedev/storage"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
@@ -31,6 +31,15 @@ describe("scripts a reply must not use", () => {
     }
     expect(await suppressed([asked("안녕"), asked("ok")])).toEqual(["han", "kana"])
     expect(await suppressed([asked("요약해줘", file)], { attachments: held("회의는 3시") })).toEqual(["han", "kana"])
+  })
+
+  it("goes by every wording the instruction has had, which earlier chats keep", async () => {
+    expect(KOREAN_REPLY_RULES).toHaveLength(2)
+    for (const rule of KOREAN_REPLY_RULES) {
+      const systemPrompt = `You are helpful. ${rule} Be brief.`
+      expect(await suppressed([asked("김치찌개 끓이는 법 알려줘")], { systemPrompt })).toEqual(["han", "kana"])
+      expect(await suppressed([asked("내 이름을 한자로 써줘")], { systemPrompt })).toEqual([])
+    }
   })
 
   it("forbids nothing without the instruction that asks for it, or in another language", async () => {

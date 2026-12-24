@@ -1,4 +1,4 @@
-import { type ChatMessage, KOREAN_REPLY_RULE } from "@magnitudedev/acn-protocol"
+import { type ChatMessage, KOREAN_REPLY_RULES } from "@magnitudedev/acn-protocol"
 import type * as Native from "@magnitudedev/icn-protocol/schemas"
 
 const HANGUL = /\p{Script=Hangul}/u
@@ -35,7 +35,7 @@ export const scriptsToSuppress = (
   systemPrompt: string,
   shown: ReadonlyArray<string>,
 ): ReadonlyArray<Native.ScriptRequestEncoded> => {
-  if (!systemPrompt.includes(KOREAN_REPLY_RULE)) return []
+  if (!KOREAN_REPLY_RULES.some((rule) => systemPrompt.includes(rule))) return []
   // Composed, as the words above are: text copied from a Mac may spell a syllable out.
   const messages = history.flatMap((message) => message._tag === "user" ? [{ ...message, text: message.text.normalize("NFC") }] : [])
   if (!messages.some(({ text }) => HANGUL.test(text))) return []
@@ -43,7 +43,7 @@ export const scriptsToSuppress = (
   if (messages.some(({ attachments }) => attachments.some(({ _tag }) => _tag === "image"))) return []
   if (messages.some(({ text }) => FOREIGN.test(text) || MAY_NEED_FOREIGN.test(text))) return []
   // The person's own instructions, beyond the rule, may ask for them too.
-  const others = systemPrompt.replaceAll(KOREAN_REPLY_RULE, "").normalize("NFC")
+  const others = KOREAN_REPLY_RULES.reduce((rest, rule) => rest.replaceAll(rule, ""), systemPrompt).normalize("NFC")
   if (FOREIGN.test(others) || MAY_NEED_FOREIGN.test(others)) return []
   // What a window showed is not kept, only what an earlier response wrote of it, which may be asked about again.
   const looked = history.flatMap((message) =>
