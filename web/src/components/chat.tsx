@@ -41,6 +41,7 @@ import { ErrorNotice } from "./error-notice"
 import { SkeletonLine } from "./page-skeletons"
 import { errorText, none, number, value } from "./chat/shared"
 import { ChatTitle } from "./chat/chat-title"
+import { ComputerViewToggle } from "./chat/computer-view"
 import { PermissionsPicker } from "./chat/permissions-picker"
 import { Composer } from "./chat/composer"
 import { clearLastFolder, readLastFolder, saveLastFolder } from "./chat/folder"
@@ -171,6 +172,9 @@ function ChatView({
   }
 
   const send = useAtomSet(client.Session.SendMessage, { mode: "promiseExit" })
+  const allowLook = useAtomSet(client.Computer.AllowComputerView, { mode: "promiseExit" })
+  /** Whether the answer to the next message may look at this computer's windows. */
+  const [looks, setLooks] = useState(false)
   const sendState = useAtomValue(client.Session.SendMessage)
   const stop = useAtomSet(client.Session.StopTurn, { mode: "promise" })
   const stopState = useAtomValue(client.Session.StopTurn)
@@ -268,6 +272,11 @@ function ChatView({
     setSubmitting(true)
     let invalidFolder = false
     try {
+      // Allowed by the message's ID, before the message itself: allowing covers that one message.
+      if (looks) {
+        const allowed = await allowLook({ sessionId, messageId: payload.messageId })
+        if (allowed._tag === "Failure") throw new Error(errorText(Result.fromExit(allowed)) ?? "Could not send message.")
+      }
       const exit = await send(payload)
       if (exit._tag === "Failure") {
         const failure = Option.getOrUndefined(Cause.failureOption(exit.cause))
@@ -277,6 +286,7 @@ function ChatView({
         }
         throw new Error(errorText(Result.fromExit(exit)) ?? "Could not send message.")
       }
+      setLooks(false)
       if (!id) {
         setDraft(latest => ({ ...latest, settings: emptyDraft.settings }))
         // A new conversation opens only while the new-chat view is still the one shown.
@@ -474,8 +484,10 @@ function ChatView({
                 toggleComposerExpanded()
                 requestAnimationFrame(() => input.current?.focus())
               }}
-              permissions={id && !view ? null :
-                <PermissionsPicker mode={mode} disabled={changing} onChange={next => patch({ field: "mode", mode: next })} />}
+              permissions={id && !view ? null : <>
+                <PermissionsPicker mode={mode} disabled={changing} onChange={next => patch({ field: "mode", mode: next })} />
+                <ComputerViewToggle on={looks} onChange={setLooks} toolsSupported={model?.supported_parameters.includes("tools") ?? false} />
+              </>}
               controls={
                 <ModelPicker
                   disabled={changing}

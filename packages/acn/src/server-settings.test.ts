@@ -316,12 +316,12 @@ describe("directory browsing", () => {
 describe("default chat permissions", () => {
   const readMode = Effect.flatMap(ServerSettings, service => service.defaultChatMode)
 
-  it("starts with full access and saves each choice without changing other settings", async () => {
+  it("starts with only talking and saves each choice without changing other settings", async () => {
     const dir = fresh()
     const path = join(dir, "config.json")
-    expect(await run(dir, readMode)).toBe("full")
+    expect(await run(dir, readMode)).toBe("chat")
     writeFileSync(path, JSON.stringify({ appearance: "dark" }))
-    for (const mode of ["read_only", "full"] as const) {
+    for (const mode of ["read_only", "full", "chat"] as const) {
       await run(dir, Effect.flatMap(ServerSettings, service => service.setDefaultChatMode(mode)))
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ appearance: "dark", defaultChatMode: mode })
       expect(await run(dir, readMode)).toBe(mode)

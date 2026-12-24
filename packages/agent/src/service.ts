@@ -12,6 +12,7 @@ import {
   Duration,
   Effect,
   Either,
+  ExecutionStrategy,
   Exit,
   Fiber,
   HashMap,
@@ -19,12 +20,13 @@ import {
   Option,
   Queue,
   Ref,
+  Scope,
   Stream,
   SubscriptionRef,
 } from "effect"
 import type { Closure, EngineClosed, EventSettlementError } from "@magnitudedev/event-engine"
 import { configPatch, ServableModelsUnavailable, type RequestedTurnSettings, type SendMessagePayload, type SetSessionConfigPayload } from "@magnitudedev/acn-protocol"
-import type { GenerationParams } from "@magnitudedev/acn-protocol/schemas/agent-event"
+import type { AgentEvent, GenerationParams } from "@magnitudedev/acn-protocol/schemas/agent-event"
 import type { BlobId, MessageId, SessionId, TurnId } from "@magnitudedev/acn-protocol/schemas/identifier"
 import { DirectoryPathSchema, type DirectoryPath } from "@magnitudedev/acn-protocol/schemas/paths"
 import type { ServingModelId } from "@magnitudedev/acn-protocol/schemas/serving-usage"
@@ -45,6 +47,7 @@ import { AttachmentRejected, materializeMessage } from "./attachments"
 import { blobFilePath, cleanOrphanBlobTemps, removeBlobs } from "./blobs"
 import { capabilitiesOf as servedCapabilities, observedCapabilities } from "./capabilities"
 import * as Commands from "./commands"
+import { AgentComputer, type Looking, startLooking } from "./computer"
 import { AgentEngine, settled } from "./engine"
 import { AgentInference } from "./inference"
 import { makeInstances } from "./instances"
@@ -271,6 +274,9 @@ interface Instance {
   readonly pendingSend: Ref.Ref<Option.Option<AcceptedSend>>
   readonly contextLimit: SubscriptionRef.SubscriptionRef<Option.Option<number>>
   readonly backoff: BackoffWake
+  /** Lets the answer to this message look at the computer, and takes that back. */
+  readonly look: (messageId: MessageId) => Effect.Effect<void>
+  readonly endLook: Effect.Effect<void>
   readonly closed: Effect.Effect<Closure<SessionStoreError>>
   readonly removed: Effect.Effect<void, SessionStorageFailed>
   readonly facade: ReturnType<typeof AgentFacade.make>
@@ -330,6 +336,7 @@ export const SessionsLive = Layer.scoped(
     const observer = yield* InferenceObserver
     const skills = yield* AgentSkills
     const listObserver = yield* SessionListObserver
+    const computer = yield* Effect.serviceOption(AgentComputer)
     const fs = yield* FileSystem
     const path = yield* Path
     const platform = yield* Effect.context<FileSystem | Path | CommandExecutor>()
@@ -364,6 +371,36 @@ export const SessionsLive = Layer.scoped(
         const stepReport = yield* Ref.make(Option.none<import("./services").StepReportRef>())
         const contextLimit = yield* SubscriptionRef.make(Option.none<number>())
         const backoff = yield* makeBackoffWake()
+        const looking = yield* Ref.make(Option.none<Looking>())
+        const instanceScope = yield* Effect.scope
+        // Ending a look closes what it started, which the answer's end does not wait for.
+        const endLook = Ref.getAndSet(looking, Option.none()).pipe(Effect.flatMap(Option.match({
+          onNone: () => Effect.void,
+          onSome: ({ end }) => Effect.asVoid(Effect.forkIn(end, instanceScope)),
+        })))
+        const look = (messageId: MessageId) => Effect.gen(function* () {
+          if (Option.isNone(computer)) return
+          yield* endLook
+          const own = yield* Scope.fork(instanceScope, ExecutionStrategy.sequential)
+          const session = yield* Scope.extend(computer.value.session, own)
+          yield* Ref.set(looking, Option.some(startLooking(messageId, session, Scope.close(own, Exit.void))))
+        })
+        // A look covers the steps that answer its message: from the one that takes it to the end of that turn.
+        const followLook = (event: AgentEvent) => Effect.flatMap(Ref.get(looking), Option.match({
+          onNone: () => Effect.void,
+          onSome: (current) => {
+            switch (event._tag) {
+              case "step_started":
+                return Effect.sync(() => { current.delivered = true })
+              case "message_withdrawn":
+                return event.messageId === current.messageId ? endLook : Effect.void
+              case "turn_ended":
+                return current.delivered || event.outcome._tag === "interrupted" ? endLook : Effect.void
+              default:
+                return Effect.void
+            }
+          },
+        }))
         const directory = store.directory(sessionId)
         const log = store.session(sessionId)
 
@@ -399,6 +436,7 @@ export const SessionsLive = Layer.scoped(
               }
               const currentCwd = Option.getOrElse((yield* SubscriptionRef.get(preferences)).cwd, () => defaultCwd)
               yield* SubscriptionRef.update(record, current => committedSessionRecord(sessionId, current, events, currentCwd))
+              yield* Effect.forEach(events, followLook, { discard: true })
             }),
           },
           recover: (context) =>
@@ -416,6 +454,7 @@ export const SessionsLive = Layer.scoped(
             stepReport,
             stepLimit: yield* Ref.make(Option.none<number>()),
             backoff,
+            looking,
           }),
           Effect.provideService(AgentInference, inference),
           Effect.provideService(InferenceObserver, observer),
@@ -457,6 +496,8 @@ export const SessionsLive = Layer.scoped(
           pendingSend,
           contextLimit,
           backoff,
+          look,
+          endLook,
           closed: runtime.closed,
           removed: Effect.mapError(removed, storageFailed),
           facade,
@@ -535,6 +576,8 @@ export const SessionsLive = Layer.scoped(
         const existingPrefs = yield* SubscriptionRef.get(instance.preferences)
         if (Commands.sent(current, request.messageId)) return Option.getOrElse(existingPrefs.cwd, () => defaultCwd)
         const capabilities = yield* capabilitiesOf(request.model, request.reasoningEffort)
+        const looks = Option.isSome(computer) && (yield* computer.value.allowed(request.sessionId, request.messageId))
+        if (looks && !capabilities.tools) return yield* invalid("model_without_tools")
         const directory = store.directory(request.sessionId)
         const creatingNow = !exists(current.session)
         const workingDirectory = creatingNow
@@ -575,16 +618,20 @@ export const SessionsLive = Layer.scoped(
           }
           const accepted = yield* decide(instance, request.sessionId, instance.facade.mutations.run(Commands.send({
             messageId: request.messageId, parts: materialized.parts,
-            onAccept: Ref.set(instance.pendingSend, Option.some({
+            // Before the message is there to answer, so that its first step can look.
+            onAccept: Effect.zipRight(looks ? instance.look(request.messageId) : Effect.void, Ref.set(instance.pendingSend, Option.some({
               step: { model: request.model, params, capabilities }, preferences: config,
-            })),
+            }))),
           })))
+          if (looks && Option.isSome(computer)) yield* computer.value.spend(request.sessionId, request.messageId)
           if (creating && accepted) yield* listChanged
           return { accepted, cwd: effectiveCwd }
         })).pipe(
           Effect.onExit(exit => Exit.isFailure(exit) || !exit.value.accepted
             ? removeBlobs(directory, materialized.createdBlobIds).pipe(Effect.provide(platform))
             : Effect.void),
+          // A message that was not kept leaves no look behind for the next one.
+          Effect.tapErrorCause(() => looks ? instance.endLook : Effect.void),
           Effect.map((outcome) => outcome.cwd),
           // Once committed, the message owns its blobs even if the RPC disconnects.
           Effect.uninterruptible,

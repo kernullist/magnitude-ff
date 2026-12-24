@@ -16,7 +16,7 @@ import type {
 // How a session's transcript is presented: pure functions of what the server sends, so every
 // client presents tool calls, blocks, failures, and turns the same way.
 
-export type ToolKind = "read" | "write" | "edit" | "glob" | "grep" | "shell" | "skill" | "other"
+export type ToolKind = "read" | "write" | "edit" | "glob" | "grep" | "shell" | "skill" | "window" | "other"
 export type ToolTone = "pending" | "running" | "done" | "error" | "stopped"
 
 export interface ToolLine {
@@ -29,7 +29,8 @@ export interface ToolLine {
 }
 
 const kinds: ReadonlyArray<ToolKind> = ["read", "write", "edit", "glob", "grep", "shell", "skill"]
-const kindOf = (name: string): ToolKind => (kinds as ReadonlyArray<string>).includes(name) ? name as ToolKind : "other"
+const windowTools: ReadonlyArray<string> = ["list_windows", "read_window"]
+const kindOf = (name: string): ToolKind => windowTools.includes(name) ? "window" : (kinds as ReadonlyArray<string>).includes(name) ? name as ToolKind : "other"
 
 const parseInput = (input: string): Record<string, unknown> => {
   try {
@@ -140,6 +141,9 @@ export const duration = (ms: number) => {
 export const notRun = (call: ToolCallEntry) =>
   Option.isNone(call.started) && Option.exists(call.end, ({ outcome }) => outcome._tag === "interrupted")
 
+/** What a look found, which the service writes in English and the conversation keeps, without anything the window showed. */
+const windowSummary = (summary: string): string => summary || "Looked at your windows"
+
 /** One line for a tool call: derived from structured `ToolDetails` with clean generic fallback when `details` is omitted. */
 export const toolLine = (call: ToolCallEntry): ToolLine => {
   const kind = kindOf(call.name)
@@ -225,6 +229,14 @@ export const toolLine = (call: ToolCallEntry): ToolLine => {
       const name = text(input.name) ?? ""
       return line(done ? "Used the skill" : tone === "error" ? "Couldn't use the skill" : "Starting the skill", name)
     }
+    case "window": {
+      const kept = Option.flatMap(call.end, ({ outcome }) => outcome._tag === "completed"
+        ? Option.fromNullable(outcome.content.flatMap((block) => block._tag === "text" ? [block.text] : [])[0])
+        : Option.none())
+      return line(done
+        ? windowSummary(Option.getOrElse(kept, () => ""))
+        : tone === "error" ? "Couldn’t look at your windows" : "Looking at your windows")
+    }
     case "other":
       return line(done ? `Used ${call.name}` : tone === "error" ? `${call.name} failed` : `Using ${call.name}`)
   }
@@ -244,6 +256,7 @@ export const blockSummary = (calls: ReadonlyArray<ToolCallEntry>): string => {
       case "grep": return `${verb("Searched files", "searched files")} ${count === 1 ? "once" : `${count} times`}`
       case "shell": return `${verb("Ran", "ran")} ${plural(count, "command")}`
       case "skill": return `${verb("Used", "used")} ${plural(count, "skill")}`
+      case "window": return `${verb("Looked", "looked")} at your windows ${count === 1 ? "once" : `${count} times`}`
       case "other": return `${verb("Used", "used")} ${plural(count, "tool")}`
     }
   })

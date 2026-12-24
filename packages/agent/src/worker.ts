@@ -23,6 +23,7 @@ import {
 import { MAX_TOOL_CALLS_PER_TURN } from "@magnitudedev/acn-protocol/schemas/transcript"
 import { type SessionStoreError } from "@magnitudedev/storage"
 import { observedCapabilities, type AgentModelCapabilities } from "./capabilities"
+import { isComputerTool, keepResult } from "./computer"
 import { ActivityAmbient, AgentEngine, DeliveryNeeded, StepRequested, ToolCallReady } from "./engine"
 import { saveImage } from "./images"
 import { type AssembledCall, callModel, type CallHooks, type Report } from "./model-call"
@@ -358,6 +359,23 @@ const executeTool = (
     const current = yield* CurrentSession
     const fileSystem = yield* FileSystem
     const paths = yield* Path
+    const { mode } = yield* SubscriptionRef.get(current.preferences)
+    // The user allowed this for their message alone, whatever else the model may do. What it shows is held for the
+    // model in memory; the log keeps only that it happened.
+    const looking = Option.getOrUndefined(yield* Ref.get(current.looking))
+    if (looking !== undefined && isComputerTool(call.name)) {
+      const result = yield* restore(looking.session.run(call.name, call.input))
+      keepResult(looking, call.callId, result)
+      return result._tag === "succeeded"
+        ? { _tag: "completed", content: [textBlock(result.summary)], details: Option.none() } satisfies ToolCallOutcome
+        : { _tag: "failed", message: result.message, content: Option.none(), details: Option.none() } satisfies ToolCallOutcome
+    }
+    if (stepMode === "chat" || mode === "chat") {
+      return {
+        _tag: "failed", message: `Tools are turned off in this conversation: ${call.name} was not allowed.`,
+        content: Option.none(), details: Option.none(),
+      } satisfies ToolCallOutcome
+    }
     const tool = toolNamed(call.name)
     if (tool === undefined) {
       return yield* boundOutcome(
@@ -405,14 +423,7 @@ const executeTool = (
     }
     // A later grant cannot authorize a call the model generated under read-only.
     // Revocation applies up to dispatch; it cannot cancel an already-running command.
-    const { mode } = yield* SubscriptionRef.get(current.preferences)
-    if (stepMode === "chat" || mode === "chat") {
-      return {
-        _tag: "failed", message: `Tools are turned off in this conversation: ${call.name} was not allowed.`,
-        content: Option.none(), details: Option.none(),
-      } satisfies ToolCallOutcome
-    }
-    if (!tool.readOnly && (stepMode !== "full" || mode !== "full")) {
+    if (!tool.readOnly && (stepMode !== "full" || (yield* SubscriptionRef.get(current.preferences)).mode !== "full")) {
       return {
         _tag: "failed", message: `Read-only mode was enabled: ${call.name} was not allowed.`,
         content: Option.none(), details: Option.none(),
@@ -828,6 +839,7 @@ export const TurnWorker = AgentEngine.Worker.define({
           sessionDirectory: current.directory,
           extra: [],
           tools: true,
+          looking: Option.getOrUndefined(yield* Ref.get(current.looking)),
         }).pipe(Effect.either)
         if (Either.isLeft(built)) {
           yield* transact(({ read: txRead }) =>

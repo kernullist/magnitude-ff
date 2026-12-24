@@ -156,7 +156,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       // Looking at this computer
       GetComputerView: () => observeRpcDefects("GetComputerView", computerView.state),
       InstallComputerView: () => observeRpcDefects("InstallComputerView", computerView.install.pipe(Effect.as({}))),
-      AllowComputerView: ({ chatId, responseId }) => observeRpcDefects("AllowComputerView", computerView.allow(chatId, responseId).pipe(Effect.as({}))),
+      AllowComputerView: ({ sessionId, messageId }) => observeRpcDefects("AllowComputerView", computerView.allow(sessionId, messageId).pipe(Effect.as({}))),
 
       // Harness connections
       WatchHarnessConnections: () => observeRpcStreamDefects("WatchHarnessConnections", harnessConnections.watch),

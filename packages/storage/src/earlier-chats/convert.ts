@@ -53,8 +53,8 @@ const toolOutcome = (ended: Of<"tool_ended"> | undefined): ToolCallOutcome => {
     ? { _tag: "failed", message: ended.outcome.message, content: Option.none(), details: Option.none() }
     : {
         _tag: "completed", details: Option.none(),
-        // What a window showed was never kept.
-        content: [{ _tag: "text", text: `${ended.outcome.summary}. What it showed is no longer available.`, saved: Option.none(), truncated: Option.none() }],
+        // What a window showed was never kept, only that it was looked at.
+        content: [{ _tag: "text", text: ended.outcome.summary, saved: Option.none(), truncated: Option.none() }],
       }
 }
 

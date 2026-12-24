@@ -5,6 +5,7 @@ import type { SessionId, StepId } from "@magnitudedev/acn-protocol/schemas/ident
 import type { ResponseTimings, ResponseUsage } from "@magnitudedev/acn-protocol/schemas/model-call"
 import type { ServingModelId } from "@magnitudedev/acn-protocol/schemas/serving-usage"
 import type { AgentModelCapabilities } from "./capabilities"
+import type { Looking } from "./computer"
 
 /** A skill currently offered to the agent (live ambient; never persisted as an event). */
 export interface OfferedSkill {
@@ -54,6 +55,8 @@ export interface CurrentSession {
   readonly stepReport: Ref.Ref<Option.Option<StepReportRef>>
   readonly stepLimit: Ref.Ref<Option.Option<number>>
   readonly backoff: BackoffWake
+  /** The look at the computer the user allowed for the message being answered. */
+  readonly looking: Ref.Ref<Option.Option<Looking>>
 }
 export const CurrentSession = Context.GenericTag<CurrentSession>("@magnitudedev/agent/CurrentSession")
 

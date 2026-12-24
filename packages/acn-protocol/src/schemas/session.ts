@@ -70,7 +70,7 @@ export type InvalidSessionReason = typeof InvalidSessionReason.Type
 
 const invalidRequests: { readonly [Reason in InvalidSessionReason]: string } = {
   model_unavailable: "This model is unavailable. Choose an installed model.",
-  model_without_tools: "This model cannot use tools, so it cannot run the agent. Choose another model.",
+  model_without_tools: "This model cannot use tools, so it cannot look at your windows. Choose another model or turn that off.",
   reasoning_unsupported: "This model does not support that reasoning level.",
   ids_in_use: "These IDs were already used for other messages.",
   no_such_message: "This conversation has no such message.",

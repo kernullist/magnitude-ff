@@ -18,6 +18,7 @@ import {
   WrenchIcon,
   LightningIcon,
   FolderOpenIcon,
+  MonitorIcon,
 } from "@phosphor-icons/react"
 
 const icons: { readonly [Kind in ToolKind]: typeof FileTextIcon } = {
@@ -28,6 +29,7 @@ const icons: { readonly [Kind in ToolKind]: typeof FileTextIcon } = {
   grep: MagnifyingGlassIcon,
   shell: TerminalWindowIcon,
   skill: LightningIcon,
+  window: MonitorIcon,
   other: WrenchIcon,
 }
 

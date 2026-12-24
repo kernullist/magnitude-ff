@@ -19,11 +19,11 @@ export const Computer = {
     success: Schema.Struct({}),
   }).pipe(replaySafe),
   /**
-   * Lets one chat's response, named before it is requested, ask to look at the windows. The person at the
+   * Lets the answer to one message, named before it is sent, ask to look at the windows. The person at the
    * computer still confirms it in the desktop app before anything is read.
    */
   allowComputerView: Rpc.make("AllowComputerView", {
-    payload: Schema.Struct({ chatId: SessionId.pipe(Schema.maxLength(128)), responseId: MessageId.pipe(Schema.maxLength(128)) }),
+    payload: Schema.Struct({ sessionId: SessionId.pipe(Schema.maxLength(128)), messageId: MessageId.pipe(Schema.maxLength(128)) }),
     success: Schema.Struct({}),
     error: ComputerViewNotReady,
   }).pipe(replaySafe),

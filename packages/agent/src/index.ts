@@ -1,5 +1,6 @@
 export { Sessions, SessionsLive, SessionListObserver, AgentEngineDefinition, type SendRequest } from "./service"
 export { AgentInference, AgentInferenceLive, InferenceFailed, inferenceFailed, requestRejected } from "./inference"
 export { AgentSkills, InferenceObserver, CurrentSession, type ModelCallUsage } from "./services"
+export { AgentComputer, type ComputerSession, computerTools, type ToolDefinition, type ToolResult } from "./computer"
 export { toolkit, machineShell, renderToolDefinitions } from "./tools"
 export { SYSTEM_PROMPT } from "./prompt"

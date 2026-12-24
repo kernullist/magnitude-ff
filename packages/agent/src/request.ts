@@ -15,6 +15,7 @@ import type { ToolDetails } from "@magnitudedev/acn-protocol/schemas/tool-displa
 import type { ServingModelId } from "@magnitudedev/acn-protocol/schemas/serving-usage"
 import { blobFilePath } from "./blobs"
 import type { AgentModelCapabilities } from "./capabilities"
+import { computerTools, isComputerTool, type Looking, lookText, mustAnswer } from "./computer"
 import { CHARS_PER_TOKEN } from "./policy"
 import {
   chatSystemPrompt,
@@ -55,6 +56,8 @@ export interface RequestInput {
   readonly sessionDirectory: string
   readonly extra: ReadonlyArray<Message>
   readonly tools: boolean
+  /** The look at the computer this step may take, and what it has shown so far. */
+  readonly looking?: Looking | undefined
 }
 
 const MAX_IMAGES = 16
@@ -389,9 +392,16 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     }
   }
 
+  const results = input.looking?.results ?? new Map<never, never>()
   const renderToolOutcome = (entry: Extract<WindowEntry, { _tag: "tool" }>): Effect.Effect<ReadonlyArray<Part>> =>
     Effect.gen(function* () {
       const { started, outcome, name, input: rawInput } = entry
+      if (isComputerTool(name) && outcome._tag !== "interrupted") {
+        const kept = outcome._tag === "failed"
+          ? outcome.message
+          : outcome.content.flatMap((block) => block._tag === "text" ? [block.text] : []).join("\n")
+        return [{ type: "text", text: lookText(results, entry.callId, kept, outcome._tag === "failed") }]
+      }
       switch (outcome._tag) {
         case "completed": {
           if (name === "skill" && Option.isNone(outcome.details) && outcome.content.length > 0) {
@@ -533,6 +543,12 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     images: images.length > 0,
   })
 
+  const looking = input.tools && input.capabilities.tools ? input.looking : undefined
+  const offered = [
+    ...(input.tools && tools ? offeredTools(input.toolsJson) : []),
+    // Beside other tools, looks that are over their limit are no longer offered.
+    ...(looking === undefined || (tools && mustAnswer(looking)) ? [] : computerTools.map((tool) => ({ type: "function" as const, function: tool }))),
+  ]
   const { params } = input
   const stop = Option.getOrUndefined(params.stop)
   return yield* Schema.decode(Native.ChatCompletionRequest)({
@@ -549,7 +565,9 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
       ...history,
       ...input.extra,
     ]),
-    ...(input.tools && tools ? { tools: offeredTools(input.toolsJson) } : {}),
+    ...(offered.length > 0 ? { tools: offered } : {}),
+    // A look has a limit; a tool the agent has besides goes on without one.
+    ...(looking !== undefined && !tools ? { tool_choice: mustAnswer(looking) ? "none" as const : "auto" as const, parallel_tool_calls: false } : {}),
     ...field("reasoning_effort", params.reasoningEffort),
     ...field("temperature", params.temperature),
     ...field("max_tokens", params.maxOutputTokens),
