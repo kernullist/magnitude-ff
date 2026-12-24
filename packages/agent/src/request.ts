@@ -15,7 +15,9 @@ import type { ToolDetails } from "@magnitudedev/acn-protocol/schemas/tool-displa
 import type { ServingModelId } from "@magnitudedev/acn-protocol/schemas/serving-usage"
 import { blobFilePath } from "./blobs"
 import type { AgentModelCapabilities } from "./capabilities"
+import { CHARS_PER_TOKEN } from "./policy"
 import {
+  chatSystemPrompt,
   environmentMessage,
   type HostContext,
   PLAIN_SYSTEM_PROMPT,
@@ -23,9 +25,12 @@ import {
   SUMMARY_PREAMBLE,
   SYSTEM_PROMPT,
 } from "./prompt"
-import { modeAtCompactionCut, visibleEntries, type WindowEntry, type WindowState } from "./projections/window"
+import { lastToolMode, modeAtCompactionCut, type ToolMode, visibleEntries, type WindowEntry, type WindowState } from "./projections/window"
+import { scriptsToSuppress } from "./scripts"
 import type { EphemeralSkillsState } from "./services"
 import { toolkit, toolNames } from "./tools"
+import { documentText } from "./tools/documents"
+import { cutText } from "./tools/output"
 import { renderSkillSnapshot } from "./tools/skill"
 
 // Deterministic request renderer: renders `WindowState` + frozen live ambients (`HostContext`,
@@ -86,11 +91,18 @@ const field = <K extends string, A>(key: K, value: Option.Option<A>) =>
 
 const allowed = toolNames(toolkit.filter(tool => tool.readOnly))
 const blocked = toolNames(toolkit.filter(tool => !tool.readOnly))
-const modeReminder = (mode: "full" | "read_only", transition = true) => reminder(mode === "full"
+const modeReminder = (mode: ToolMode, transition = true) => reminder(mode === "full"
   ? `Read-only mode is now disabled. You may use ${blocked} again.`
   : `Read-only mode is ${transition ? "now " : ""}enabled. Do not call ${blocked}; only ${allowed} are allowed.`)
 
 const reminder = (text: string) => `<system-reminder>\n${text}\n</system-reminder>`
+
+/**
+ * The most text of one attached document put in a request for a model that has no tool to read the rest with: half of
+ * its context, and no more than a text file may hold.
+ */
+const documentLimitBytes = (contextLength: Option.Option<number>) =>
+  Math.min(MAX_TEXT_FILE_UPLOAD_BYTES, Math.floor(Option.getOrElse(contextLength, () => 32_768) * CHARS_PER_TOKEN / 2))
 
 const isImageFile = (file: StoredFile) => file.mediaType.startsWith("image/")
 
@@ -116,6 +128,12 @@ const imagesOfEntry = (entry: WindowEntry): ReadonlyArray<StoredFile> => {
     default:
       return []
   }
+}
+
+const textOf = (message: Message): ReadonlyArray<string> => {
+  const { content } = message
+  if (typeof content === "string") return [content]
+  return (content ?? []).flatMap((part) => part.type === "text" ? [part.text] : [])
 }
 
 const collapseParts = (parts: ReadonlyArray<Part>): string | ReadonlyArray<Part> => {
@@ -232,6 +250,15 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
   const fs = yield* FileSystem
   const path = yield* Path
   const entries = visibleEntries(input.window)
+  const chatting = input.window.mode === "chat"
+  const tools = input.capabilities.tools && !chatting
+  // The reminder a change of mode calls for, unless the model already knows: only talking changes nothing about its tools.
+  const reminderAt = (index: number): string | undefined => {
+    const entry = entries[index]
+    if (!tools || entry?._tag !== "mode" || entry.mode === "chat") return undefined
+    const known = Option.getOrElse(lastToolMode(entries.slice(0, index)), () => modeAtCompactionCut(input.window))
+    return known === entry.mode ? undefined : modeReminder(entry.mode)
+  }
   const summaryImages = Option.match(input.window.summary, {
     onNone: (): ReadonlyArray<StoredFile> => [],
     onSome: (summary) => imagesFromBlocks(summary.content),
@@ -272,7 +299,21 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
       }
     }
 
-    return [{ type: "text", text: `[Attached file: ${label} (${file.mediaType}), saved at ${absPath}]` }]
+    const header = `[Attached file: ${label} (${file.mediaType}), saved at ${absPath}]`
+    if (tools) return [{ type: "text", text: header }]
+    // Without a tool to read it with, a document is only what its text here says.
+    const bytes = yield* fs.readFile(absPath).pipe(Effect.option)
+    const document = Option.isSome(bytes) ? yield* documentText(label, bytes.value) : Option.none()
+    return [{
+      type: "text",
+      text: Option.match(document, {
+        onNone: () => `${header}\n[Its contents can't be read in this conversation.]`,
+        onSome: ({ text }) => {
+          const cut = cutText(text, documentLimitBytes(input.capabilities.contextLength), "head")
+          return `${header}\n${cut.text}\n${cut.cut ? "[The rest is too long to show.]\n" : ""}[End of ${label}]`
+        },
+      }),
+    }]
   })
 
   const renderContentBlock = (block: ContentBlock): Effect.Effect<ReadonlyArray<Part>> => {
@@ -425,17 +466,17 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
       case "tool": {
         // A synthetic user turn would make some templates drop earlier reasoning.
         // Attach the transition only to the newly appended final tool result.
-        const next = entries[index + 1]
-        const note = input.capabilities.tools && next?._tag === "mode" ? modeReminder(next.mode) : undefined
+        const note = reminderAt(index + 1)
         return Effect.map(renderToolOutcome(entry), (parts): Message => ({
           role: "tool",
           tool_call_id: entry.callId,
           content: collapseParts(note ? [...parts, { type: "text", text: note }] : parts),
         }))
       }
-      case "mode":
-        if (!input.capabilities.tools || entries[index - 1]?._tag === "tool") return Effect.succeed(undefined)
-        return Effect.succeed<Message>({ role: "user", content: modeReminder(entry.mode) })
+      case "mode": {
+        const note = reminderAt(index)
+        return Effect.succeed(note === undefined || entries[index - 1]?._tag === "tool" ? undefined : { role: "user", content: note })
+      }
       case "note":
         return Effect.succeed<Message>({ role: "user", content: reminder(entry.text) })
     }
@@ -445,7 +486,7 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
 
   // Interleave ephemeral step-boundary skill diffs at their recorded positions so earlier KV cache stays untouched.
   const history: Message[] = []
-  const diffs = input.capabilities.tools && input.skills !== undefined ? input.skills.diffs : []
+  const diffs = tools && input.skills !== undefined ? input.skills.diffs : []
   const diffsByPos = new Map<number, string[]>()
   for (const diff of diffs) {
     const pos = Math.max(0, Math.min(rawHistory.length, diff.atEntryCount))
@@ -474,10 +515,23 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
   })
 
   const openingSkills: Message[] = (() => {
-    if (!input.capabilities.tools || input.skills === undefined) return []
+    if (!tools || input.skills === undefined) return []
     const note = skillsNote(input.skills.baseline, Option.getOrUndefined(input.capabilities.contextLength))
     return note === undefined ? [] : [{ role: "user", content: reminder(note) }]
   })()
+
+  const suppressed = scriptsToSuppress({
+    typed: entries.flatMap((entry) => entry._tag === "user" ? entry.parts.flatMap((part) => part._tag === "text" ? [part.text] : []) : []),
+    // What the model reads besides, and what it wrote while using tools, which may hold what they showed.
+    shown: [
+      ...[...summaryMessages, ...rawHistory].flatMap((message) => message === undefined || message.role === "assistant" ? [] : textOf(message)),
+      input.host.workingDirectory,
+    ],
+    written: entries.flatMap((entry) => entry._tag === "assistant" && entry.toolCalls.length > 0
+      ? [entry.text, ...entry.toolCalls.map((call) => call.input)]
+      : []),
+    images: images.length > 0,
+  })
 
   const { params } = input
   const stop = Option.getOrUndefined(params.stop)
@@ -486,16 +540,16 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     stream: true,
     timings_per_token: true,
     messages: wellFormed([
-      { role: "system", content: input.capabilities.tools ? SYSTEM_PROMPT : PLAIN_SYSTEM_PROMPT },
-      { role: "user", content: environmentMessage(input.host) },
+      { role: "system", content: chatting ? chatSystemPrompt(input.host) : tools ? SYSTEM_PROMPT : PLAIN_SYSTEM_PROMPT },
+      ...(chatting ? [] : [{ role: "user" as const, content: environmentMessage(input.host) }]),
       ...summaryMessages,
-      ...(input.capabilities.tools && Option.isSome(input.window.summary) && modeAtCompactionCut(input.window) === "read_only"
+      ...(tools && Option.isSome(input.window.summary) && modeAtCompactionCut(input.window) === "read_only"
         ? [{ role: "user" as const, content: modeReminder("read_only", false) }] : []),
       ...openingSkills,
       ...history,
       ...input.extra,
     ]),
-    ...(input.tools && input.capabilities.tools ? { tools: offeredTools(input.toolsJson) } : {}),
+    ...(input.tools && tools ? { tools: offeredTools(input.toolsJson) } : {}),
     ...field("reasoning_effort", params.reasoningEffort),
     ...field("temperature", params.temperature),
     ...field("max_tokens", params.maxOutputTokens),
@@ -506,6 +560,7 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     ...field("presence_penalty", params.presencePenalty),
     ...field("frequency_penalty", params.frequencyPenalty),
     ...field("seed", params.seed),
+    ...(suppressed.length > 0 ? { suppress_scripts: suppressed } : {}),
     ...(stop !== undefined && stop.length > 0 ? { stop } : {}),
   } as never)
 })

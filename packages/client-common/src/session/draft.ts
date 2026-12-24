@@ -64,7 +64,11 @@ export interface SessionDraft {
 
 export const emptyDraft: SessionDraft = { text: "", settings: { model: Option.none(), reasoningEffort: Option.none() }, uploads: [], saved: [], mentions: [] }
 
-export const defaultTurnSettings = Schema.decodeUnknownSync(RequestedTurnSettings)({ stop: [] })
+export const defaultTurnSettings = Schema.decodeUnknownSync(RequestedTurnSettings)({
+  // At the engine's default of 1, a 2-bit quant mixed other languages into most Korean replies; at 0.5, about one in five.
+  temperature: 0.5,
+  stop: [],
+})
 
 /** The settings a session's next message starts from. */
 export const sessionRequestSettings = (model: Option.Option<ServingModelId>): SessionRequestSettings => ({

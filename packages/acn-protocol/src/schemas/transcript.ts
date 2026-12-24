@@ -138,6 +138,9 @@ export const SessionConfig = Schema.Struct({
   cwd: optional(DirectoryPathSchema),
 })
 export type SessionConfig = typeof SessionConfig.Type
+/** What a new conversation starts with, until the user chooses another default: working on the computer is asked for, never assumed. */
+export const standardChatMode: AgentMode = "chat"
+/** A conversation without saved preferences, as one written before there were any. */
 export const emptySessionConfig = Schema.decodeSync(SessionConfig)({ mode: "full" })
 
 export const SessionView = Schema.Struct({

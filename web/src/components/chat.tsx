@@ -6,6 +6,7 @@ import {
   InvalidSessionRequest,
   RequestedTurnSettings,
   ServingModelId,
+  standardChatMode,
   type PendingMessage,
   configPatch,
   type SessionConfig,
@@ -137,12 +138,12 @@ function ChatView({
 
   const defaultMode = useAtomValue(client.Configuration.GetDefaultChatMode({})).result
   const inheritsMode = id === null && draft.settings.mode === undefined
-  // Only a new, unmodified draft follows the global preference. Never infer full access
-  // from a failed settings read.
+  // Only a new, unmodified draft follows the global preference. A failed settings read never
+  // lets the model at the computer.
   const config: SessionConfig = view?.config ?? {
     ...draft.settings,
     cwd: Option.none(),
-    mode: draft.settings.mode ?? (Result.isSuccess(defaultMode) ? defaultMode.value : "read_only"),
+    mode: draft.settings.mode ?? (Result.isSuccess(defaultMode) ? defaultMode.value : standardChatMode),
   }
   const mode = config.mode
   // Recompute model defaults from the same watched preferences for rendering and sending.
@@ -416,7 +417,7 @@ function ChatView({
             ) : !view || view.transcript.entries.length === 0 ? (
               <div className="flex h-full min-h-40 items-center justify-center">
                 <MagnitudeMark className="chat-mark" />
-                <h2 className="workspace-welcome">
+                {mode === "chat" ? <h2 className="workspace-welcome">What can I help you with?</h2> : <h2 className="workspace-welcome">
                   What would you like to work on in{" "}
                   <SessionFolderPicker
                     cwd={cwd}
@@ -426,7 +427,7 @@ function ChatView({
                     onChoose={chooseFolder}
                   />
                   ?
-                </h2>
+                </h2>}
               </div>
             ) : (
               <div ref={pinTranscript} className="chat-column mx-auto space-y-5 pb-8 pt-7 pr-1">

@@ -38,7 +38,7 @@ import {
   summaryBudgetTokens,
   tokensOfChars,
 } from "./policy"
-import { COMPACTION_INSTRUCTION, environmentMessage, type HostContext, skillsDiffNote, SYSTEM_PROMPT } from "./prompt"
+import { chatSystemPrompt, COMPACTION_INSTRUCTION, environmentMessage, type HostContext, skillsDiffNote, SYSTEM_PROMPT } from "./prompt"
 import { Session } from "./projections/session"
 import { Step, unendedCalls, type StepCall } from "./projections/step"
 import { runningTurn, Turn } from "./projections/turn"
@@ -74,16 +74,22 @@ type Restore = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, 
 
 const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.unsafeMake(millis))
 
-const liveHostContext = (workingDirectory: string) => {
+/** The date where the user is, which the date in UTC is not for part of every day. */
+const localDate = (at: Date) =>
+  [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((part) => String(part).padStart(2, "0")).join("-")
+
+const liveHostContext = (workingDirectory: string, mode: AgentMode) => {
   const shell = machineShell()
   const host: HostContext = {
     workingDirectory,
     os: `${process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux"} (${release()})`,
     shell: shell.name,
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(new Date()),
   }
   const toolsJson = renderToolDefinitions(shell)
-  const prefixTokens = tokensOfChars(SYSTEM_PROMPT.length + toolsJson.length + environmentMessage(host).length)
+  const prefixTokens = tokensOfChars(mode === "chat"
+    ? chatSystemPrompt(host).length
+    : SYSTEM_PROMPT.length + toolsJson.length + environmentMessage(host).length)
   return { shell, host, toolsJson, prefixTokens }
 }
 
@@ -399,7 +405,14 @@ const executeTool = (
     }
     // A later grant cannot authorize a call the model generated under read-only.
     // Revocation applies up to dispatch; it cannot cancel an already-running command.
-    if (!tool.readOnly && (stepMode !== "full" || (yield* SubscriptionRef.get(current.preferences)).mode !== "full")) {
+    const { mode } = yield* SubscriptionRef.get(current.preferences)
+    if (stepMode === "chat" || mode === "chat") {
+      return {
+        _tag: "failed", message: `Tools are turned off in this conversation: ${call.name} was not allowed.`,
+        content: Option.none(), details: Option.none(),
+      } satisfies ToolCallOutcome
+    }
+    if (!tool.readOnly && (stepMode !== "full" || mode !== "full")) {
       return {
         _tag: "failed", message: `Read-only mode was enabled: ${call.name} was not allowed.`,
         content: Option.none(), details: Option.none(),
@@ -711,8 +724,9 @@ export const TurnWorker = AgentEngine.Worker.define({
           const stillTurn = runningTurn(yield* read.get(Turn))
           if (Option.isNone(stillTurn) || stillTurn.value.turnId !== turnId || Option.isSome(stillTurn.value.step)) return
 
-          const workingDirectory = Option.getOrElse((yield* SubscriptionRef.get(current.preferences)).cwd, () => homedir())
-          const { host, toolsJson, prefixTokens } = liveHostContext(workingDirectory)
+          const preferences = yield* SubscriptionRef.get(current.preferences)
+          const workingDirectory = Option.getOrElse(preferences.cwd, () => homedir())
+          const { host, toolsJson, prefixTokens } = liveHostContext(workingDirectory, preferences.mode)
 
           // 3. Check soft or forced compaction before starting the step.
           const windowBefore = yield* read.get(Window)
@@ -951,7 +965,7 @@ export const TurnWorker = AgentEngine.Worker.define({
       if (turnId === undefined) return
 
       const workingDirectory = Option.getOrElse((yield* SubscriptionRef.get(current.preferences)).cwd, () => homedir())
-      const { prefixTokens } = liveHostContext(workingDirectory)
+      const { prefixTokens } = liveHostContext(workingDirectory, (yield* read.get(Window)).mode)
       const skills = yield* Effect.flatMap(AgentSkills, (s) => s.offered)
       const limit = Option.getOrUndefined(yield* Ref.get(current.stepLimit))
 

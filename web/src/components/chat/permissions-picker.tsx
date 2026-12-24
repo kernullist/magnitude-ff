@@ -1,10 +1,15 @@
 import { useState } from "react"
 import { Popover } from "@base-ui/react/popover"
 import type { AgentMode } from "@magnitudedev/sdk"
-import { CheckIcon, EyeIcon, ShieldIcon } from "@phosphor-icons/react"
+import { ChatCircleIcon, CheckIcon, EyeIcon, ShieldIcon } from "@phosphor-icons/react"
 import { ActionTooltip } from "../ui/tooltip"
 
 const permissions = {
+  chat: {
+    label: "Chat only",
+    icon: ChatCircleIcon,
+    description: "Talk without tools. The model can’t open files or run commands on this computer.",
+  },
   full: {
     label: "Full access",
     icon: ShieldIcon,
@@ -17,7 +22,7 @@ const permissions = {
   },
 } satisfies Record<AgentMode, { label: string; icon: typeof ShieldIcon; description: string }>
 
-export const permissionOptions = (["full", "read_only"] as const).map(value => ({ value, label: permissions[value].label }))
+export const permissionOptions = (["chat", "read_only", "full"] as const).map(value => ({ value, label: permissions[value].label }))
 
 export function PermissionsPicker({ mode, disabled, onChange }: {
   mode: AgentMode

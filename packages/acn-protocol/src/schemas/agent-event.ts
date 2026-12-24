@@ -172,10 +172,11 @@ export type TurnEnded = typeof TurnEnded.Type
 // --- Step (4) ---
 
 /**
- * Read only blocks new writes and shell commands immediately. A command already running
- * can finish. A grant of full access takes effect for steps generated after the grant.
+ * What the model may do in a conversation: only talk (`chat`, no tools at all), also look at files (`read_only`), or
+ * also change them and run commands (`full`). Taking something away blocks new tool calls immediately, though a command
+ * already running can finish. A grant takes effect for steps generated after it.
  */
-export const AgentMode = Schema.Literal("full", "read_only")
+export const AgentMode = Schema.Literal("chat", "read_only", "full")
 export type AgentMode = typeof AgentMode.Type
 
 export const StepStarted = tagged("step_started", {

@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, normalize, parse, resolve } from "node:path"
 import {
   Configuration,
   DirectoryPathSchema,
-  emptySessionConfig,
+  standardChatMode,
   type AgentMode,
   Files,
   Models,
@@ -516,7 +516,7 @@ export const ServerSettingsLive = Layer.effect(ServerSettings, Effect.gen(functi
     defaultChatMode: readStructuredFile(storage.paths.configFile, MagnitudeConfigSchema.pick("defaultChatMode")).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.flatMap(result => result._tag === "Invalid" ? Effect.fail(result.error)
-        : Effect.succeed(result._tag === "Missing" ? emptySessionConfig.mode : Option.getOrElse(result.value.defaultChatMode, () => emptySessionConfig.mode))),
+        : Effect.succeed(result._tag === "Missing" ? standardChatMode : Option.getOrElse(result.value.defaultChatMode, () => standardChatMode))),
       Effect.mapError(() => new ServerSettingsFailed({ message: "Couldn’t read default permissions. Check defaultChatMode in config.json." })),
     ),
     setDefaultChatMode: mode => writes.withPermits(1)(config.update(current => ({ ...current, defaultChatMode: Option.some(mode) }))).pipe(

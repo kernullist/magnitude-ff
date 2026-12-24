@@ -2,7 +2,7 @@ import { formatStopSequences, parseStopSequences } from "./stop-sequences"
 import { useId, useState, type ReactNode } from "react"
 import { Option, ParseResult, Schema } from "effect"
 import { RequestedTurnSettings } from "@magnitudedev/sdk"
-import type { ChatDefaultsKey, SessionRequestSettings } from "@magnitudedev/client-common"
+import { type ChatDefaultsKey, defaultTurnSettings, type SessionRequestSettings } from "@magnitudedev/client-common"
 import { CaretDownIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { ActionTooltip } from "../ui/tooltip"
 import { Input } from "../ui/input"
@@ -20,7 +20,7 @@ export function invalidChatFields(settings: SessionRequestSettings): ReadonlySet
 
 export const standardNumbers = (maxOutput?: number) => ({
   maxOutputTokens: maxOutput,
-  temperature: 1,
+  temperature: Option.getOrUndefined(defaultTurnSettings.temperature),
   topP: 0.95,
   topK: 20,
   minP: 0,
@@ -110,7 +110,7 @@ export function ChatSettingsFields({
   const changed = (key: ChatDefaultsKey) => differs.has(key)
   const prefix = useId()
   const defaults = standardNumbers(maxOutput)
-  const temperature = value(s.temperature) ?? defaults.temperature
+  const temperature = value(s.temperature) ?? defaults.temperature ?? 1
   const stopError = invalid.has("stop") ? {
     id: prefix + "-stop",
     message: s.stop.length > 16 ? "Use at most 16 sequences." : "Limit each sequence to 1,024 characters.",

@@ -399,14 +399,21 @@ export const compactionStartIndex = (state: WindowState): number =>
     onSome: ({ through }) => resolveCompactionIndex(state.entries, through) ?? 0,
   })
 
-/** The mode at the end of the summarized prefix, independent of any later toggles. */
-export const modeAtCompactionCut = (state: WindowState): AgentMode => {
-  for (let i = compactionStartIndex(state) - 1; i >= 0; i--) {
-    const entry = state.entries[i]!
-    if (entry._tag === "mode") return entry.mode
+/** What the model may do with its tools. */
+export type ToolMode = Exclude<AgentMode, "chat">
+
+/** The last mode with tools among entries: only talking for a while tells the model nothing about its tools. */
+export const lastToolMode = (entries: ReadonlyArray<WindowEntry>): Option.Option<ToolMode> => {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (entry._tag === "mode" && entry.mode !== "chat") return Option.some(entry.mode)
   }
-  return "full"
+  return Option.none()
 }
+
+/** The mode at the end of the summarized prefix, independent of any later toggles. */
+export const modeAtCompactionCut = (state: WindowState): ToolMode =>
+  Option.getOrElse(lastToolMode(state.entries.slice(0, compactionStartIndex(state))), (): ToolMode => "full")
 
 /**
  * Single validator for a `CompactionThrough` boundary: resolves its exclusive slice index in `state.entries`,

@@ -13,6 +13,7 @@ import {
 import type { BlobId } from "@magnitudedev/acn-protocol/schemas/identifier"
 import { removeBlobs, writeBlobAtomically } from "./blobs"
 import { saveImage } from "./images"
+import { documentText } from "./tools/documents"
 import { cutText } from "./tools/output"
 import { resolvePath } from "./tools/paths"
 import { loadSkillSnapshot } from "./tools/skill"
@@ -131,10 +132,11 @@ const materializeSingleMention = (
       const content: ReadonlyArray<ContentBlock> = [{ _tag: "file", file: saved.value }]
       return { _tag: "file_mention", path: target, range, snapshot: Option.some({ content }) } satisfies UserPart
     }
-    if (bytes.value.subarray(0, 8192).includes(0) || !isUtf8(bytes.value)) {
+    const document = yield* documentText(target, bytes.value)
+    if (Option.isNone(document) && (bytes.value.subarray(0, 8192).includes(0) || !isUtf8(bytes.value))) {
       return { _tag: "file_mention", path: target, range, snapshot: Option.none() } satisfies UserPart
     }
-    const lines = new TextDecoder().decode(bytes.value).replace(/\r?\n$/, "").split(/\r?\n/)
+    const lines = Option.match(document, { onNone: () => new TextDecoder().decode(bytes.value), onSome: ({ text }) => text }).replace(/\r?\n$/, "").split(/\r?\n/)
     const selected = Option.match(range, {
       onNone: () => lines,
       onSome: ({ start, end }) => lines.slice(Math.max(0, start - 1), end),
