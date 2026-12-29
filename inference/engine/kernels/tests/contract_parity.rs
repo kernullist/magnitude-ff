@@ -998,6 +998,9 @@ fn contract_node_shape_presence_matches_native_implementation_all_entries() {
         routed_up_part,
         select_unit_segments,
         up_choice,
+        helmert,
+        norm_gate_rows,
+        write_ratio,
     );
 
     let module = magnitude_kernels::module().expect("bundle decodes cleanly");
