@@ -57,6 +57,8 @@ export interface CurrentSession {
   readonly backoff: BackoffWake
   /** The look at the computer the user allowed for the message being answered. */
   readonly looking: Ref.Ref<Option.Option<Looking>>
+  /** Whether a message can be let look at the windows here. Read once, as it is part of the cached prefix. */
+  readonly canLook: boolean
 }
 export const CurrentSession = Context.GenericTag<CurrentSession>("@magnitudedev/agent/CurrentSession")
 

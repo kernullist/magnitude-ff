@@ -580,6 +580,8 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     // Beside other tools, looks that are over their limit are no longer offered.
     ...(looking === undefined || (tools && mustAnswer(looking)) ? [] : computerTools.map((tool) => ({ type: "function" as const, function: tool }))),
   ]
+  // Looking takes tools, so a model without them is told nothing of it.
+  const host = { ...input.host, canLook: input.host.canLook === true && input.capabilities.tools }
   const { params } = input
   const stop = Option.getOrUndefined(params.stop)
   return yield* Schema.decode(Native.ChatCompletionRequest)({
@@ -587,8 +589,8 @@ export const buildRequest = (input: RequestInput): Effect.Effect<Native.ChatComp
     stream: true,
     timings_per_token: true,
     messages: wellFormed([
-      { role: "system", content: chatting ? chatSystemPrompt(input.host) : tools ? SYSTEM_PROMPT : PLAIN_SYSTEM_PROMPT },
-      ...(chatting ? [] : [{ role: "user" as const, content: environmentMessage(input.host) }]),
+      { role: "system", content: chatting ? chatSystemPrompt(host) : tools ? SYSTEM_PROMPT : PLAIN_SYSTEM_PROMPT },
+      ...(chatting ? [] : [{ role: "user" as const, content: environmentMessage(host) }]),
       ...summaryMessages,
       ...(tools && Option.isSome(input.window.summary) && modeAtCompactionCut(input.window) === "read_only"
         ? [{ role: "user" as const, content: modeReminder("read_only", false) }] : []),

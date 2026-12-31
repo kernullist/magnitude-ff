@@ -79,13 +79,14 @@ const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.unsafeMake(
 const localDate = (at: Date) =>
   [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((part) => String(part).padStart(2, "0")).join("-")
 
-const liveHostContext = (workingDirectory: string, mode: AgentMode) => {
+const liveHostContext = (workingDirectory: string, mode: AgentMode, canLook: boolean) => {
   const shell = machineShell()
   const host: HostContext = {
     workingDirectory,
     os: `${process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux"} (${release()})`,
     shell: shell.name,
     date: localDate(new Date()),
+    canLook,
   }
   const toolsJson = renderToolDefinitions(shell)
   const prefixTokens = tokensOfChars(mode === "chat"
@@ -748,7 +749,7 @@ export const TurnWorker = AgentEngine.Worker.define({
 
           const preferences = yield* SubscriptionRef.get(current.preferences)
           const workingDirectory = Option.getOrElse(preferences.cwd, () => homedir())
-          const { host, toolsJson, prefixTokens } = liveHostContext(workingDirectory, preferences.mode)
+          const { host, toolsJson, prefixTokens } = liveHostContext(workingDirectory, preferences.mode, current.canLook)
 
           // 3. Check soft or forced compaction before starting the step.
           const windowBefore = yield* read.get(Window)
@@ -988,7 +989,7 @@ export const TurnWorker = AgentEngine.Worker.define({
       if (turnId === undefined) return
 
       const workingDirectory = Option.getOrElse((yield* SubscriptionRef.get(current.preferences)).cwd, () => homedir())
-      const { prefixTokens } = liveHostContext(workingDirectory, (yield* read.get(Window)).mode)
+      const { prefixTokens } = liveHostContext(workingDirectory, (yield* read.get(Window)).mode, current.canLook)
       const skills = yield* Effect.flatMap(AgentSkills, (s) => s.offered)
       const limit = Option.getOrUndefined(yield* Ref.get(current.stepLimit))
 

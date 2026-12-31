@@ -344,6 +344,7 @@ export const ComputerViewLive = Layer.scoped(ComputerView, Effect.gen(function* 
     allow: (sessionId, messageId) => Effect.flatMap(state, (current) => current._tag === "ready"
       ? allowances.allow(sessionId, messageId)
       : Effect.fail(new ComputerViewNotReady())),
+    available: supported ? askable : Effect.succeed(false),
     allowed: allowances.allowed,
     spend: allowances.spend,
     session,

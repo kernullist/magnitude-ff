@@ -39,6 +39,7 @@ const stubRuntimeLayer = (dir: string) => Layer.mergeAll(
       stepReport: yield* Ref.make<Option.Option<StepReportRef>>(Option.none()),
       stepLimit: yield* Ref.make<Option.Option<number>>(Option.none()),
       looking: yield* Ref.make<Option.Option<import("../src/computer").Looking>>(Option.none()),
+      canLook: false,
       backoff: { wake: Effect.void, wait: () => Effect.void },
     }
   })),

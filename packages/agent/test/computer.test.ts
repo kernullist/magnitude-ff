@@ -25,7 +25,7 @@ const models = Schema.decodeUnknownSync(Native.OpenAiModelsResponse)({ object: "
 const settings = { temperature: Option.none(), maxOutputTokens: Option.none(), topP: Option.none(), topK: Option.none(), minP: Option.none(), repetitionPenalty: Option.none(), presencePenalty: Option.none(), frequencyPenalty: Option.none(), seed: Option.none(), stop: [] }
 const session = SessionId.make("looks")
 
-const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletionChunk> | Stream.Stream<Native.ChatCompletionChunk>>, look: (tool: string) => ToolResult) => {
+const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletionChunk> | Stream.Stream<Native.ChatCompletionChunk>>, look: (tool: string) => ToolResult, available = true) => {
   const root = await mkdtemp(join(tmpdir(), "magnitude-looks-"))
   const requests = Ref.unsafeMake<ReadonlyArray<Native.ChatCompletionRequest>>([])
   const allowed = new Set<string>()
@@ -43,6 +43,7 @@ const harness = async (script: ReadonlyArray<ReadonlyArray<Native.ChatCompletion
     Layer.succeed(SessionListObserver, { changed: Effect.void }),
     Layer.succeed(AgentSkills, { offered: Effect.succeed([]) }),
     Layer.succeed(AgentComputer, {
+      available: Effect.succeed(available),
       allowed: (_, id) => Effect.sync(() => allowed.has(id)),
       spend: (_, id) => Effect.sync(() => { allowed.delete(id) }),
       session: Effect.acquireRelease(
@@ -66,6 +67,20 @@ const shown = (request: Native.ChatCompletionRequest) => JSON.stringify(request.
 const succeeded: ToolResult = { _tag: "succeeded", content: "SECRET-4471 on screen", summary: "Listed 2 windows" }
 
 describe("looking at the computer", () => {
+  it("tells the model where a look is turned on, in every mode, unless there is no such button or it can't look", async () => {
+    const told = async (available: boolean, mode: AgentMode, model: string) => {
+      const { layer, requests } = await harness([says("ok")], () => succeeded, available)
+      await Effect.runPromise(Effect.zipRight(send("m1", "이 창 좀 봐 줘", mode, model), settled).pipe(Effect.provide(layer)))
+      const [request] = Effect.runSync(Ref.get(requests))
+      expect(names(request!)).not.toContain("list_windows")
+      return shown(request!).includes("Look at my windows")
+    }
+    for (const mode of ["chat", "read_only", "full"] as const) {
+      expect(await told(true, mode, "m"), mode).toBe(true)
+      expect(await told(false, mode, "m"), mode).toBe(false)
+    }
+    expect(await told(true, "chat", "plain")).toBe(false)
+  })
   it("is offered for the allowed message alone, and what it showed is never stored", async () => {
     const { layer, requests, allowed, seen, root } = await harness([calls("list_windows"), says("There are two."), says("Hello.")], () => succeeded)
     allowed.add("m1")

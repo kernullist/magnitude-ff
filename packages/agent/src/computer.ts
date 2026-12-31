@@ -47,6 +47,8 @@ export interface ComputerSession {
 
 /** What the host gives for looking at this computer. Without it, no message can look. */
 export interface AgentComputer {
+  /** Whether the user can be offered a look at all: the app on this computer has the button for it. */
+  readonly available: Effect.Effect<boolean>
   /** Whether this message was allowed to ask. Asking takes nothing: a replayed request must find what its first try found. */
   readonly allowed: (sessionId: SessionId, messageId: MessageId) => Effect.Effect<boolean>
   /** Ends an allowance once its message has been accepted, so nothing can use it again. */

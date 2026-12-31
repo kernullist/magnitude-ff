@@ -466,6 +466,7 @@ export const SessionsLive = Layer.scoped(
             stepLimit: yield* Ref.make(Option.none<number>()),
             backoff,
             looking,
+            canLook: Option.isSome(computer) ? yield* computer.value.available : false,
           }),
           Effect.provideService(AgentInference, inference),
           Effect.provideService(InferenceObserver, observer),

@@ -9,6 +9,8 @@ export interface HostContext {
   readonly os: string
   readonly shell: string
   readonly date: string
+  /** Whether the user can let a message look at their open windows. */
+  readonly canLook?: boolean
 }
 
 /**
@@ -37,13 +39,21 @@ Lines in square brackets inside tool results, such as [Exit code 0. Took 1.2 s.]
 /** Fallback system prompt when the selected local model does not support tool calling. */
 export const PLAIN_SYSTEM_PROMPT = `You are Magnitude, a helpful assistant running entirely on the user's own computer with a local model. Keep replies clear and concise. ${KOREAN_REPLY_RULE}`
 
+/**
+ * Where a look at the open windows is turned on, by the button's own name in both languages. The same whether or not
+ * the message may look, so that the prefix stays cached.
+ */
+export const LOOK_RULE =
+  'You can see the user\'s open windows only with the list_windows tool. If they ask about their screen or a window and you do not have that tool, say they can turn on "Look at my windows" (in Korean: "내 창 보기") below the message box and send the message again. The permissions button does not turn it on.'
+
 /** The system prompt of a conversation the user keeps to talking: no tools, and nothing about the computer but its date. */
-export const chatSystemPrompt = (context: Pick<HostContext, "date">) => [
+export const chatSystemPrompt = (context: Pick<HostContext, "date" | "canLook">) => [
   "You are a helpful assistant chatting inside Magnitude, an app that runs AI models on the user's hardware.",
   KOREAN_REPLY_RULE,
   "Write only the finished answer: do not show drafts, self-corrections or your reasoning in the reply.",
   "Do not invent facts such as book titles or people's names; say you are not sure instead.",
   "In this conversation you cannot open files or run commands on the user's computer. If the user asks for that, say they can allow it with the permissions button below the message box.",
+  ...(context.canLook ? [LOOK_RULE] : []),
   `Today's date is ${context.date}.`,
 ].join(" ")
 
@@ -52,7 +62,7 @@ export const environmentMessage = (context: HostContext) => `<system-reminder>
 CWD: ${context.workingDirectory}
 OS: ${context.os}
 Shell: ${context.shell}
-Date: ${context.date}
+Date: ${context.date}${context.canLook ? `\n${LOOK_RULE}` : ""}
 </system-reminder>`
 
 export const COMPACTION_INSTRUCTION = `<system-reminder>
