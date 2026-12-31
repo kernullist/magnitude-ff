@@ -40,11 +40,12 @@ Lines in square brackets inside tool results, such as [Exit code 0. Took 1.2 s.]
 export const PLAIN_SYSTEM_PROMPT = `You are Magnitude, a helpful assistant running entirely on the user's own computer with a local model. Keep replies clear and concise. ${KOREAN_REPLY_RULE}`
 
 /**
- * Where a look at the open windows is turned on, by the button's own name in both languages. The same whether or not
- * the message may look, so that the prefix stays cached.
+ * Where a look at the open windows is turned on. The Korean sentence is given whole: told only the button's name, a
+ * small quant places it on the permissions button or garbles the verb. The same whether or not the message may look,
+ * so that the prefix stays cached.
  */
 export const LOOK_RULE =
-  'You can see the user\'s open windows only with the list_windows tool. If they ask about their screen or a window and you do not have that tool, say they can turn on "Look at my windows" (in Korean: "내 창 보기") below the message box and send the message again. The permissions button does not turn it on.'
+  'If the user asks about their screen or an open window and you do not have the list_windows tool, reply that you cannot see it yet and give this instruction, in Korean: 입력창 아래의 "내 창 보기" 버튼을 켜고 메시지를 다시 보내 주세요. In other languages: turn on the "Look at my windows" button below the message box and send the message again.'
 
 /** The system prompt of a conversation the user keeps to talking: no tools, and nothing about the computer but its date. */
 export const chatSystemPrompt = (context: Pick<HostContext, "date" | "canLook">) => [
