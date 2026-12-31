@@ -99,6 +99,16 @@ describe("a response's look at the computer", () => {
     }
   })
 
+  it("tells the model the way back from a refusal, by the names its buttons have on screen", async () => {
+    await using(host({ confirm: Effect.succeed(Option.some(false)) }), (tool) => Effect.map(tool("list_windows"), (result) => {
+      const advice = result._tag === "failed" ? result.advice : ""
+      for (const [name, korean] of [["Look at my windows", "내 창 보기"], ["Allow", "허용"]]) {
+        expect(advice).toContain(`"${name}" (in Korean: "${korean}")`)
+      }
+      expect(advice).toContain("The permissions button does not control this")
+    }))
+  })
+
   it("lets one response look at a time, and the next once it is over", () => run(Effect.gen(function* () {
     let asked = 0
     const session = yield* makeComputerSessions(host({ confirm: Effect.sync(() => { asked += 1; return Option.some(true) }) }), "200 millis")

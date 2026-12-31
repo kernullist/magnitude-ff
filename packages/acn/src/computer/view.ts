@@ -52,6 +52,16 @@ interface Listed {
   readonly title: string
 }
 
+/**
+ * What the model does about a refusal. It names the way back, by the buttons' own names in both languages: left to
+ * itself, a model sends the user to the permissions button it knows of, which does not turn this on.
+ */
+const REFUSED = [
+  "The user refused, or did not answer in time. Do not call tools again; answer without them.",
+  "The permissions button does not control this, so do not mention it.",
+  'If the user wants you to look, they must turn on "Look at my windows" (in Korean: "내 창 보기") below the message box, send the message again, and choose "Allow" (in Korean: "허용") when Magnitude asks.',
+].join(" ")
+
 /** What a look at the computer is made of, so that it can be tested without one. */
 export interface ComputerHost {
   /** Asks the person at the computer; none when nobody could be asked. */
@@ -105,7 +115,7 @@ export const makeComputerSessions = (host: ComputerHost, turnLimit: Duration.Dur
         onNone: () => Either.left(failure("Nobody could be asked for permission. The Magnitude desktop app must be open on that computer.")),
         onSome: (agreed) => agreed
           ? Either.right(undefined)
-          : Either.left(failure("Looking at the windows was not allowed.", "The user refused. Do not call tools again; answer without them.")),
+          : Either.left(failure("Looking at the windows was not allowed.", REFUSED)),
       })
     })
     const admit = Effect.flatMap(Ref.get(admitted), Option.match({
