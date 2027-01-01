@@ -20,3 +20,15 @@ export const raiseWindow = (window: RaisableWindow, application: Pick<App, "focu
   if (platform === "darwin") application.focus({ steal: true })
   window.focus()
 }
+
+/**
+ * The window a question belongs to, brought forward so the question is not asked behind another app's window.
+ * A hidden window stays hidden and gives none: the question then opens in a window of its own.
+ */
+export const raiseForQuestion = <W extends RaisableWindow & Pick<BrowserWindow, "isDestroyed" | "isVisible">>(
+  window: W | undefined, application: Pick<App, "focus">, platform: NodeJS.Platform,
+): W | undefined => {
+  if (!window || window.isDestroyed() || !(window.isVisible() || window.isMinimized())) return undefined
+  raiseWindow(window, application, platform)
+  return window
+}

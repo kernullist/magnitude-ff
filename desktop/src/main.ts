@@ -1,6 +1,6 @@
 import { windowChrome, windowControlColors } from "./window-chrome"
 import { keepOnOwnPage } from "./window-navigation"
-import { raiseWindow } from "./window-raise"
+import { raiseForQuestion, raiseWindow } from "./window-raise"
 import { absorbStandaloneInstallation, makeMacCliRegistration } from "@magnitudedev/daemon-management/desktop-native"
 import { ApplicationUpdateControlFailed } from "@magnitudedev/sdk/desktop-host"
 import { makeRendererRecovery } from "./renderer-recovery"
@@ -425,10 +425,10 @@ const program = Effect.scoped(Effect.gen(function* () {
     Effect.map(state => state._tag === "Unavailable" ? { ...state, message: isolatedProfile || !app.isPackaged ? "Launch at login isn’t available in this development or test build. Install Magnitude to enable it." : "Launch at login needs attention. Check Magnitude in your system startup settings." } : state),
     Effect.tapError(Effect.logError),
     Effect.catchAll(() => Effect.succeed({ _tag: "Unavailable" as const, message: "Couldn’t check launch at login. Check Magnitude in your system startup settings." }))), Schedule.spaced("2 seconds"))
-  // Its own window when the app's is hidden, so the question is never asked where nobody sees it.
+  // The person may have moved to another app while the model worked, and the question waits only minutes.
   const computerViewConsent = makeComputerViewConsent(options => {
-    const parent = window
-    return parent && !parent.isDestroyed() && parent.isVisible() && !parent.isMinimized()
+    const parent = raiseForQuestion(window, app, process.platform)
+    return parent
       ? dialog.showMessageBox(parent, options)
       : dialog.showMessageBox(options)
   })

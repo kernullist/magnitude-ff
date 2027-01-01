@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { raiseWindow, type RaisableWindow } from "./window-raise"
+import { raiseForQuestion, raiseWindow, type RaisableWindow } from "./window-raise"
 
 const recording = (minimized: boolean) => {
   const calls: string[] = []
@@ -31,5 +31,31 @@ describe("raising the window", () => {
     const { calls, window, application } = recording(true)
     raiseWindow(window, application, "linux")
     expect(calls).toEqual(["restore", "show", "focus"])
+  })
+})
+
+describe("raising the window for a question", () => {
+  const asked = (state: { minimized?: boolean; visible?: boolean; destroyed?: boolean }) => {
+    const { calls, window, application } = recording(state.minimized ?? false)
+    const target = { ...window, isVisible: () => state.visible ?? false, isDestroyed: () => state.destroyed ?? false }
+    return { calls, target, parent: raiseForQuestion(target, application, "win32") }
+  }
+
+  it("brings a window forward that is behind others or minimized", () => {
+    const behind = asked({ visible: true })
+    expect(behind.parent).toBe(behind.target)
+    expect(behind.calls).toEqual(["alwaysOnTop true", "show", "focus", "alwaysOnTop false"])
+    const minimized = asked({ minimized: true })
+    expect(minimized.parent).toBe(minimized.target)
+    expect(minimized.calls[0]).toBe("restore")
+  })
+
+  it("leaves a hidden or closed window alone", () => {
+    for (const state of [{ visible: false }, { visible: true, destroyed: true }]) {
+      const { calls, parent } = asked(state)
+      expect(parent).toBeUndefined()
+      expect(calls).toEqual([])
+    }
+    expect(raiseForQuestion(undefined, { focus: () => {} }, "win32")).toBeUndefined()
   })
 })
