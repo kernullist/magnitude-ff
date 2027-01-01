@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm"
 import { t } from "@magnitudedev/client-common"
 import { FileIcon } from "@phosphor-icons/react"
 import { ChatCodeBlock } from "./code-block"
+import { remarkUnspacedEmphasis } from "./markdown-emphasis"
 
 /** Whether a link target names a file on this computer rather than a web page. */
 export const filePathOf = (href: string | undefined): string | undefined => {
@@ -91,7 +92,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   )
   return (
     <div className="chat-prose text-sm leading-6">
-      <Markdown remarkPlugins={[remarkGfm]} components={components} urlTransform={linkTarget}>
+      <Markdown remarkPlugins={[remarkGfm, remarkUnspacedEmphasis]} components={components} urlTransform={linkTarget}>
         {bracketFilePaths(content)}
       </Markdown>
     </div>

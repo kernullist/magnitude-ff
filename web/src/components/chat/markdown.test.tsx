@@ -17,6 +17,30 @@ describe("Chat Markdown links", () => {
   })
 })
 
+describe("Chat Markdown emphasis", () => {
+  it("is bold where a mark meets a word written without a space", () => {
+    for (const [content, bold] of [
+      ['**"허용"**을 선택', "&quot;허용&quot;"],
+      ["**세종대왕(1397~1450)**은", "세종대왕(1397~1450)"],
+      ["**`npm install`**을", "<code>npm install</code>"],
+      ["**핵심:**이것", "핵심:"],
+      ['버튼은**"허용"**입니다', "&quot;허용&quot;"],
+      ["**「東京」**は", "「東京」"],
+    ] as const) {
+      const html = render(content)
+      expect(html).toContain(`<strong>${bold}</strong>`)
+      expect(html).not.toContain("*")
+    }
+    expect(render("**사과**, **배**와 **(감)**을").match(/<strong>/g)).toHaveLength(3)
+  })
+
+  it("leaves other asterisks and underscores to Markdown's own rule", () => {
+    for (const content of ['**"Allow"**x', "2 * 3 * 4", '\\*\\*"허용"\\*\\*을', '`**"허용"**을`', '_"허용"_을', '**"허용"을']) {
+      expect(render(content)).not.toMatch(/<(?:strong|em)>/)
+    }
+  })
+})
+
 describe("Chat Markdown code blocks", () => {
   it("gives each fenced block its own language label and copy control", () => {
     const html = render(
