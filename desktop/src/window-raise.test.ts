@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { raiseForQuestion, raiseWindow, type RaisableWindow } from "./window-raise"
+import { raiseWindow, showQuestionOnTop, type RaisableWindow } from "./window-raise"
 
 const recording = (minimized: boolean) => {
   const calls: string[] = []
@@ -34,28 +34,41 @@ describe("raising the window", () => {
   })
 })
 
-describe("raising the window for a question", () => {
-  const asked = (state: { minimized?: boolean; visible?: boolean; destroyed?: boolean }) => {
-    const { calls, window, application } = recording(state.minimized ?? false)
-    const target = { ...window, isVisible: () => state.visible ?? false, isDestroyed: () => state.destroyed ?? false }
-    return { calls, target, parent: raiseForQuestion(target, application, "win32") }
+describe("showing a question", () => {
+  const target = (state: { minimized?: boolean; visible?: boolean; destroyed?: boolean }) => {
+    const { calls, window } = recording(state.minimized ?? false)
+    return { calls, window: { ...window, isVisible: () => state.visible ?? false, isDestroyed: () => state.destroyed ?? false } }
   }
 
-  it("brings a window forward that is behind others or minimized", () => {
-    const behind = asked({ visible: true })
-    expect(behind.parent).toBe(behind.target)
-    expect(behind.calls).toEqual(["alwaysOnTop true", "show", "focus", "alwaysOnTop false"])
-    const minimized = asked({ minimized: true })
-    expect(minimized.parent).toBe(minimized.target)
-    expect(minimized.calls[0]).toBe("restore")
+  it("keeps the window on top until the question closes, without taking focus", async () => {
+    const { calls, window } = target({ visible: true })
+    const answer = await showQuestionOnTop(window, async parent => { calls.push(parent === window ? "asked" : "alone"); return 1 })
+    expect(answer).toBe(1)
+    expect(calls).toEqual(["alwaysOnTop true", "asked", "alwaysOnTop false"])
   })
 
-  it("leaves a hidden or closed window alone", () => {
+  it("restores a minimized window, and lets go when the question fails", async () => {
+    const { calls, window } = target({ minimized: true })
+    await expect(showQuestionOnTop(window, () => Promise.reject(new Error("no display")))).rejects.toThrow("no display")
+    expect(calls).toEqual(["restore", "alwaysOnTop true", "alwaysOnTop false"])
+  })
+
+  it("stays on top while another question is still open", async () => {
+    const { calls, window } = target({ visible: true })
+    let close = () => {}
+    const first = showQuestionOnTop(window, () => new Promise<void>(resolve => { close = resolve }))
+    await showQuestionOnTop(window, async () => {})
+    expect(calls).not.toContain("alwaysOnTop false")
+    close()
+    await first
+    expect(calls.at(-1)).toBe("alwaysOnTop false")
+  })
+
+  it("leaves a hidden or closed window alone", async () => {
     for (const state of [{ visible: false }, { visible: true, destroyed: true }]) {
-      const { calls, parent } = asked(state)
-      expect(parent).toBeUndefined()
+      const { calls, window } = target(state)
+      expect(await showQuestionOnTop(window, async parent => parent)).toBeUndefined()
       expect(calls).toEqual([])
     }
-    expect(raiseForQuestion(undefined, { focus: () => {} }, "win32")).toBeUndefined()
   })
 })

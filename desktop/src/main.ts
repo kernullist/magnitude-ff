@@ -1,6 +1,6 @@
 import { windowChrome, windowControlColors } from "./window-chrome"
 import { keepOnOwnPage } from "./window-navigation"
-import { raiseForQuestion, raiseWindow } from "./window-raise"
+import { raiseWindow, showQuestionOnTop } from "./window-raise"
 import { absorbStandaloneInstallation, makeMacCliRegistration } from "@magnitudedev/daemon-management/desktop-native"
 import { ApplicationUpdateControlFailed } from "@magnitudedev/sdk/desktop-host"
 import { makeRendererRecovery } from "./renderer-recovery"
@@ -426,12 +426,8 @@ const program = Effect.scoped(Effect.gen(function* () {
     Effect.tapError(Effect.logError),
     Effect.catchAll(() => Effect.succeed({ _tag: "Unavailable" as const, message: "Couldn’t check launch at login. Check Magnitude in your system startup settings." }))), Schedule.spaced("2 seconds"))
   // The person may have moved to another app while the model worked, and the question waits only minutes.
-  const computerViewConsent = makeComputerViewConsent(options => {
-    const parent = raiseForQuestion(window, app, process.platform)
-    return parent
-      ? dialog.showMessageBox(parent, options)
-      : dialog.showMessageBox(options)
-  })
+  const computerViewConsent = makeComputerViewConsent(options => showQuestionOnTop(window, parent =>
+    parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)))
   /** Requests from any client, relayed by ACN; replies precede restarts and quits. */
   const ownerAgent: OwnerAgent = {
     state: Stream.zipLatest(updates.changes, loginStartupObservation.pipe(Stream.changesWith((a, b) => a._tag === b._tag))).pipe(Stream.map(([update, login]) => ({

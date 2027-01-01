@@ -21,14 +21,27 @@ export const raiseWindow = (window: RaisableWindow, application: Pick<App, "focu
   window.focus()
 }
 
+export type QuestionWindow = Pick<BrowserWindow, "isDestroyed" | "isVisible" | "isMinimized" | "restore" | "setAlwaysOnTop">
+
+const questions = new WeakMap<QuestionWindow, number>()
+
 /**
- * The window a question belongs to, brought forward so the question is not asked behind another app's window.
- * A hidden window stays hidden and gives none: the question then opens in a window of its own.
+ * Shows a question on the window, both kept above every other app's until it closes. Raising the window once
+ * is not enough: Windows leaves it behind the app the person is using. It takes no focus, so nothing typed
+ * elsewhere answers it. A hidden window stays hidden: the question then opens in a window of its own.
  */
-export const raiseForQuestion = <W extends RaisableWindow & Pick<BrowserWindow, "isDestroyed" | "isVisible">>(
-  window: W | undefined, application: Pick<App, "focus">, platform: NodeJS.Platform,
-): W | undefined => {
-  if (!window || window.isDestroyed() || !(window.isVisible() || window.isMinimized())) return undefined
-  raiseWindow(window, application, platform)
-  return window
+export const showQuestionOnTop = async <W extends QuestionWindow, A>(
+  window: W | undefined, show: (parent: W | undefined) => Promise<A>,
+): Promise<A> => {
+  if (!window || window.isDestroyed() || !(window.isVisible() || window.isMinimized())) return show(undefined)
+  if (window.isMinimized()) window.restore()
+  questions.set(window, (questions.get(window) ?? 0) + 1)
+  window.setAlwaysOnTop(true)
+  try {
+    return await show(window)
+  } finally {
+    const left = (questions.get(window) ?? 1) - 1
+    questions.set(window, left)
+    if (left === 0 && !window.isDestroyed()) window.setAlwaysOnTop(false)
+  }
 }
